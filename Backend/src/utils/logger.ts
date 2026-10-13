@@ -1,6 +1,14 @@
-// src/utils/logger.ts
+import pino from 'pino'
 import { Log } from '../models/log'
 import mongoose from 'mongoose'
+
+export const logger = pino({
+  level: process.env.LOG_LEVEL || 'info',
+  transport: process.env.NODE_ENV !== 'production'
+    ? { target: 'pino-pretty', options: { colorize: true, translateTime: 'HH:MM:ss' } }
+    : undefined,
+  base: { pid: process.pid },
+})
 
 interface LogParams {
   userId?: string | mongoose.Types.ObjectId
@@ -28,6 +36,6 @@ export const writeLog = async (params: LogParams) => {
       details: params.details
     })
   } catch (err) {
-    console.error('Failed to save log to MongoDB:', err)
+    logger.error({ err }, 'Failed to save log to MongoDB')
   }
 }

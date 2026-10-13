@@ -1,19 +1,40 @@
-# tool_manager.py
+"""Registry and invocation helpers for the application's LangChain tools."""
+
+import logging
+from copy import deepcopy
+from functools import lru_cache
 
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from tools.scrap_url import scrape_url
 from tools.web_search import web_search
 from tools.vector_db_search import vector_db_tool
 
-# ── Tool registry ─────────────────────────────────────────────────────────────
-_base_tools = [web_search, scrape_url]
-_tool_map: dict = {t.name: t for t in _base_tools}
-# Add vector DB tool but track separately for conditional availability
+_log = logging.getLogger(__name__)
+
+_BASE_TOOLS = (web_search, scrape_url)
 _vector_db_tool = vector_db_tool
-_tool_map[_vector_db_tool.name] = _vector_db_tool
+_ALL_TOOLS = (*_BASE_TOOLS, _vector_db_tool)
+_TOOL_MAP = {tool.name: tool for tool in _ALL_TOOLS}
+_VECTOR_DB_MODES = frozenset(("large", "thinking", "critiq"))
 
 
-# ── Public API (same contract as before) ──────────────────────────────────────
+def _vector_db_enabled(mode: str) -> bool:
+    return mode in _VECTOR_DB_MODES
+
+
+@lru_cache(maxsize=None)
+def _schemas_for_mode(mode: str) -> tuple[dict, ...]:
+    tools = (*_BASE_TOOLS, _vector_db_tool) if _vector_db_enabled(mode) else _BASE_TOOLS
+    schemas = []
+
+    for tool_obj in tools:
+        try:
+            schemas.append(convert_to_openai_tool(tool_obj))
+        except Exception:
+            _log.exception("Unable to build schema for tool %r", tool_obj)
+
+    return tuple(schemas)
+
 
 def get_schemas(mode: str = 'large') -> list[dict]:
     """
@@ -23,23 +44,7 @@ def get_schemas(mode: str = 'large') -> list[dict]:
         mode: The current mode ('small', 'large', 'thinking', 'critiq')
               Vector DB is available for 'large', 'thinking' and 'critiq' modes
     """
-    schemas = []
-    available_tools = _base_tools.copy()
-    
-    # Vector DB is available for large, thinking, and critiq modes
-    if mode in ('large', 'thinking', 'critiq'):
-        available_tools.append(_vector_db_tool)
-        print(f"[ToolManager] Vector DB tool enabled for mode: {mode}")
-    else:
-        print(f"[ToolManager] Vector DB tool disabled for mode: {mode}")
-    
-    for tool_obj in available_tools:
-        try:
-            schemas.append(convert_to_openai_tool(tool_obj))
-        except Exception as e:
-            print(f"[ToolManager] Schema error for '{tool_obj}': {e}")
-    
-    return schemas
+    return list(deepcopy(_schemas_for_mode(mode)))
 
 
 def get_tools(mode: str = 'large') -> dict:
@@ -47,13 +52,13 @@ def get_tools(mode: str = 'large') -> dict:
     Get the available tools map for the current mode.
     
     Args:
-        mode: The current mode ('small', 'large', 'thinking', 'critiq')
+        mode: The current mode ('small', 'large', 'thinking', 'critiq', or another value)
     """
-    available_tools = _tool_map.copy()
+    available_tools = _TOOL_MAP.copy()
     
     # Remove vector DB tool for small mode
     if mode == 'small':
-        available_tools.pop(_vector_db_tool.name, None)
+        available_tools.pop(_vector_db_tool.name)
     
     return available_tools
 
@@ -66,9 +71,9 @@ async def execute(tool_name: str, args: dict):
         tool_name: The name of the registered tool to call
         args: Dictionary of arguments to pass to the tool's execution function
     """
-    tool_obj = _tool_map.get(tool_name)
+    tool_obj = _TOOL_MAP.get(tool_name)
     if tool_obj is None:
-        raise ValueError(f"Tool '{tool_name}' not found. Available: {list(_tool_map)}")
+        raise ValueError(f"Tool '{tool_name}' not found. Available: {list(_TOOL_MAP)}")
     return await tool_obj.ainvoke(args)
 
 
@@ -80,6 +85,6 @@ def is_vector_db_available(mode: str) -> bool:
         mode: The current mode ('small', 'large', 'thinking', 'critiq')
     
     Returns:
-        True if vector DB is available (all modes except 'small'), False otherwise
+        True if vector DB is available for 'large', 'thinking', or 'critiq' mode
     """
-    return mode in ('large', 'thinking', 'critiq')
+    return _vector_db_enabled(mode)

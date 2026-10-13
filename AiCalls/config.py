@@ -3,10 +3,26 @@ import os
 import logging
 from pathlib import Path
 from dotenv import load_dotenv  # type: ignore
+from pydantic_settings import BaseSettings
 
-# ── Load Environment Variables ────────────────────────────────────────────────
 env_path = Path(__file__).resolve().parent.parent / '.env'
 load_dotenv(dotenv_path=env_path)
+
+
+class Settings(BaseSettings):
+    QDRANT_URL: str | None = None
+    QDRANT_API_KEY: str | None = None
+    QDRANT_COLLECTION_PREFIX: str = "chat"
+    SEARXNG_URL: str | None = None
+    CRAWL4AI_URL: str | None = None
+    CRAWL4AI_API_TOKEN: str | None = None
+
+    class Config:
+        env_file = str(env_path)
+        env_file_encoding = "utf-8"
+
+
+settings = Settings()
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter  # type: ignore
 from lib.litellm_config import CompatibilityClient
@@ -16,15 +32,10 @@ from utils.current_date import format_current_date_for_llm
 CONCURRENT_STREAMS = 50
 CONCURRENT_UPLOADS = 10
 
-# ── Qdrant Vector DB Target Topology ──────────────────────────────────────────
-QDRANT_URL               = os.getenv("QDRANT_URL")
-QDRANT_API_KEY           = os.getenv("QDRANT_API_KEY")
-QDRANT_COLLECTION_PREFIX = os.getenv("QDRANT_COLLECTION_PREFIX", "chat")
-
-# ── External System Tools ─────────────────────────────────────────────────────
-SEARXNG_URL       = os.getenv("SEARXNG_URL")
-CRAWL4AI_URL      = os.getenv("CRAWL4AI_URL")
-CRAWL4AI_API_TOKEN = os.getenv("CRAWL4AI_API_TOKEN")
+# ── External System Tools (from Settings) ────────────────────────────────────
+SEARXNG_URL       = settings.SEARXNG_URL
+CRAWL4AI_URL      = settings.CRAWL4AI_URL
+CRAWL4AI_API_TOKEN = settings.CRAWL4AI_API_TOKEN
 
 # ── Local Document Vector Embedding Pipeline ──────────────────────────────────
 # Embeddings now come from the admin-configured cloud provider (tier: free-embed)

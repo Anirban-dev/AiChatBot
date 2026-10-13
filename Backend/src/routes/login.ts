@@ -8,6 +8,7 @@ import { redis } from '../utils/redis'
 import { sendOTP } from '../utils/email'
 import { googleLoginLimiter, refreshLimiter, authIpLimiter } from '../utils/ratelimitHelper'
 import { writeLog } from '../utils/logger'
+import { validate, schemas } from '../middleware/validate'
 
 const router = Router()
 const client = new OAuth2Client(
@@ -75,12 +76,8 @@ const clearAttempts = async (key: string) => {
 }
 
 // ── Google Login ─────────────────────────────────────────────────────────────
-router.post('/google-login', googleLoginLimiter,  async (req: Request, res: Response) => {
+router.post('/google-login', googleLoginLimiter, validate({ body: schemas.googleLogin }), async (req: Request, res: Response) => {
   const { code } = req.body
-
-  if (!code) {
-    return res.status(400).json({ error: 'Authorization code is required' })
-  }
 
   try {
     const { tokens } = await client.getToken(code)
@@ -159,12 +156,8 @@ router.post('/google-login', googleLoginLimiter,  async (req: Request, res: Resp
 })
 
 // ── Send OTP ─────────────────────────────────────────────────────────────────
-router.post('/send-otp', authIpLimiter, async (req: Request, res: Response) => {
+router.post('/send-otp', authIpLimiter, validate({ body: schemas.sendOtp }), async (req: Request, res: Response) => {
   const { email } = req.body
-
-  if (!email) {
-    return res.status(400).json({ error: 'Email is required' })
-  }
 
   // Check if user already exists
   const existingUser = await User.findOne({ email })
@@ -239,12 +232,8 @@ router.post('/send-otp', authIpLimiter, async (req: Request, res: Response) => {
 })
 
 // ── Signup ───────────────────────────────────────────────────────────────────
-router.post('/signup', authIpLimiter, async (req: Request, res: Response) => {
+router.post('/signup', authIpLimiter, validate({ body: schemas.signup }), async (req: Request, res: Response) => {
   const { name, email, password, otp } = req.body
-
-  if (!name || !email || !password || !otp) {
-    return res.status(400).json({ error: 'name, email, password and otp are required' })
-  }
 
   if (await isBlocked(`otp:${email}`)) {
     return res.status(429).json({ error: 'Too many failed attempts. Request a new OTP.' })
@@ -344,12 +333,8 @@ router.post('/signup', authIpLimiter, async (req: Request, res: Response) => {
 })
 
 // ── Login ────────────────────────────────────────────────────────────────────
-router.post('/login', authIpLimiter, async (req: Request, res: Response) => {
+router.post('/login', authIpLimiter, validate({ body: schemas.login }), async (req: Request, res: Response) => {
   const { email, password } = req.body
-
-  if (!email || !password) {
-    return res.status(400).json({ error: 'email and password are required' })
-  }
 
   if (await isBlocked(`login:${email}`)) {
     return res.status(429).json({
@@ -449,12 +434,8 @@ router.post('/login', authIpLimiter, async (req: Request, res: Response) => {
 })
 
 // ── Refresh Token ─────────────────────────────────────────────────────────────
-router.post('/refresh', refreshLimiter, async (req: Request, res: Response) => {
+router.post('/refresh', refreshLimiter, validate({ body: schemas.refreshToken }), async (req: Request, res: Response) => {
   const { refreshToken } = req.body
-
-  if (!refreshToken) {
-    return res.status(400).json({ error: 'Refresh token is required' })
-  }
 
   try {
     // 🌟 Decode the refresh token payload which now includes the 'tier' field
@@ -510,12 +491,8 @@ router.post('/refresh', refreshLimiter, async (req: Request, res: Response) => {
 })
 
 // ── Logout ────────────────────────────────────────────────────────────────────
-router.post('/logout', authIpLimiter, async (req: Request, res: Response) => {
+router.post('/logout', authIpLimiter, validate({ body: schemas.refreshToken }), async (req: Request, res: Response) => {
   const { refreshToken } = req.body
-
-  if (!refreshToken) {
-    return res.status(400).json({ error: 'Refresh token is required' })
-  }
 
   try {
     const payload = jwt.verify(refreshToken, JWT_REFRESH_SECRET) as { id: string }

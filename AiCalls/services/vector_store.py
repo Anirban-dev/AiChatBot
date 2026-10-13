@@ -1,5 +1,5 @@
 import asyncio
-from collections import OrderedDict
+from cachetools import LRUCache
 from langchain_core.documents import Document
 from langchain_qdrant import QdrantVectorStore  # type: ignore
 from qdrant_client import QdrantClient  # type: ignore
@@ -12,7 +12,7 @@ from qdrant_client.models import (  # type: ignore
     VectorParams,
 )
 
-from config import QDRANT_API_KEY, QDRANT_COLLECTION_PREFIX, QDRANT_URL, TOP_K_RESULTS
+from config import settings, TOP_K_RESULTS
 from lib.litellm_config import get_current_config
 from services.embeddings import get_embeddings
 
@@ -29,14 +29,14 @@ _vector_size_key: str | None = None
 def get_client() -> QdrantClient:
     global _qdrant_client
     if _qdrant_client is None:
-        _qdrant_client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
-        print(f"[VectorStore] Connected to Qdrant at {QDRANT_URL}")
+        _qdrant_client = QdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY)
+        print(f"[VectorStore] Connected to Qdrant at {settings.QDRANT_URL}")
     return _qdrant_client
 
 
 def get_collection_name(chat_id: str) -> str:
     """Computes the physical collection name in Qdrant."""
-    return f"{QDRANT_COLLECTION_PREFIX}_{chat_id}" if chat_id else QDRANT_COLLECTION_PREFIX
+    return f"{settings.QDRANT_COLLECTION_PREFIX}_{chat_id}" if chat_id else settings.QDRANT_COLLECTION_PREFIX
 
 
 def _embed_signature() -> str:
@@ -146,29 +146,7 @@ def _get_lock(chat_id: str) -> asyncio.Lock:
     return _store_locks[chat_id]
 
 
-class _LRUStoreCache:
-    def __init__(self, maxsize: int):
-        self._cache: OrderedDict[str, QdrantVectorStore] = OrderedDict()
-        self._maxsize = maxsize
-
-    def get(self, key: str) -> QdrantVectorStore | None:
-        if key not in self._cache:
-            return None
-        self._cache.move_to_end(key)
-        return self._cache[key]
-
-    def set(self, key: str, value: QdrantVectorStore) -> None:
-        self._cache[key] = value
-        self._cache.move_to_end(key)
-        if len(self._cache) > self._maxsize:
-            evicted, _ = self._cache.popitem(last=False)
-            print(f"[VectorStore] Evicted chat '{evicted}' from memory cache")
-
-    def pop(self, key: str) -> None:
-        self._cache.pop(key, None)
-
-
-_stores = _LRUStoreCache(_MAX_CACHED_STORES)
+_stores: LRUCache[str, QdrantVectorStore] = LRUCache(maxsize=_MAX_CACHED_STORES)
 
 # ---------------------------------------------------------------------------
 # Visual query routing heuristics
@@ -190,16 +168,15 @@ def _is_visual_query(query: str) -> bool:
 # Public Business Logic API
 # ---------------------------------------------------------------------------
 def get_store(chat_id: str) -> QdrantVectorStore | None:
-    cached = _stores.get(chat_id)
-    if cached is not None:
-        return cached
+    if chat_id in _stores:
+        return _stores[chat_id]
 
     name = get_collection_name(chat_id)
     if not collection_exists(name):
         return None
 
     store = instantiate_vector_store(name)
-    _stores.set(chat_id, store)
+    _stores[chat_id] = store
     return store
 
 
@@ -207,11 +184,11 @@ async def add_documents(docs: list[Document], chat_id: str) -> None:
     async with _get_lock(chat_id):
         name = get_collection_name(chat_id)
 
-        store = _stores.get(chat_id)
-        if store is None:
+        if chat_id not in _stores:
             store = instantiate_vector_store(name)
-            _stores.set(chat_id, store)
+            _stores[chat_id] = store
 
+        store = _stores[chat_id]
         await asyncio.to_thread(store.add_documents, docs)
         print(f"[VectorStore] Upserted {len(docs)} chunks for chat '{chat_id}'")
 
@@ -276,7 +253,7 @@ def delete_by_source(filename: str, chat_id: str) -> None:
     remaining = client.count(collection_name=name).count
     if remaining == 0:
         client.delete_collection(collection_name=name)
-        _stores.pop(chat_id)
+        _stores.pop(chat_id, None)
         print(f"[VectorStore] Dropped empty collection '{name}' after purging '{filename}'")
     else:
         print(f"[VectorStore] Deleted '{filename}' in '{chat_id}'. Remaining points: {remaining}")

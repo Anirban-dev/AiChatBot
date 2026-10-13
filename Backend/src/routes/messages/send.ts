@@ -12,6 +12,7 @@ import { getWindowStamp, getWindowTTLSeconds, formatPeriodLabel } from '../../ut
 import { LlmLog } from '../../models/llmLog'
 import { AiProvider } from '../../models/aiProvider'
 import mongoose from 'mongoose'
+import { createParser } from 'eventsource-parser'
 
 const router = Router({ mergeParams: true })
 router.use(authMiddleware)
@@ -74,7 +75,6 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
         latency: Date.now() - startTime,
         details: { chatId, model: targetTier, reason: `Request limit reached for ${targetTier} model (${modelPeriod})`, limit: modelLimit.rpm, used: modelRequestsUsed },
       })
-      const periodLabel = formatPeriodLabel(modelPeriod)
       const retryMsg = retryAfter
         ? `${retryAfter > 3600 ? Math.ceil(retryAfter / 3600) : Math.ceil(retryAfter / 60)} ${
             retryAfter > 3600
@@ -94,7 +94,6 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
         latency: Date.now() - startTime,
         details: { chatId, model: targetTier, reason: `Token quota reached for ${targetTier} model (${modelPeriod})`, limit: modelLimit.tpm, used: modelTokensUsed },
       })
-      const periodLabel = formatPeriodLabel(modelPeriod)
       const retryMsg = retryAfter
         ? `${retryAfter > 3600 ? Math.ceil(retryAfter / 3600) : Math.ceil(retryAfter / 60)} ${
             retryAfter > 3600
@@ -371,15 +370,112 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
       }
     })
 
-    function parsePythonEvent(raw: string): { event?: string; data?: string } {
-      const lines  = raw.split('\n')
-      const result: { event?: string; data?: string } = {}
-      for (const line of lines) {
-        if (line.startsWith('event:')) result.event = line.slice(6).trim()
-        if (line.startsWith('data:'))  result.data  = line.slice(5).trim()
+    const parser = createParser({
+      onEvent(event: { type?: string; data?: string }) {
+        const evt = event.type
+        const data = event.data
+      if (evt === 'error' || data?.startsWith('ERROR:')) {
+        hasSeenActivity = true
+        let pythonErrMsg = data ?? 'Unknown stream error'
+        try {
+          const parsed = JSON.parse(data ?? '{}')
+          pythonErrMsg = parsed?.message ?? pythonErrMsg
+        } catch { }
+
+        writeLog({
+          userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
+          path: `/api/chats/${chatId}/msgs`,
+          ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
+          latency: Date.now() - startTime,
+          details: { chatId, stage: 'python_stream_error', pythonMessage: pythonErrMsg, targetTier },
+        })
+
+        LlmLog.create({
+          type: 'failure',
+          userId: new mongoose.Types.ObjectId(userId),
+          chatId: new mongoose.Types.ObjectId(chatId),
+          virtual_model: targetTier,
+          mode: targetTier,
+          latency_ms: Date.now() - startTime,
+          error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=python_stream_error error=${pythonErrMsg}`,
+          timestamp: new Date(),
+        }).catch((e: any) => console.error('[LlmLog] Failed to write stream-error log:', e))
+
+        res.write(`event: error\ndata: ${JSON.stringify({ message: `Stream interrupted: ${String(pythonErrMsg).slice(0, 400)}` })}\n\n`)
+        return
       }
-      return result
-    }
+
+      if (data && isToolCallPayload(data)) {
+        hasSeenActivity = true
+        try {
+          const toolPayload = JSON.parse(data)
+          const tc = toolPayload.tool_call ?? toolPayload.functionCall ?? toolPayload
+          const toolId = tc?.id ?? 'unknown'
+          const toolName = tc?.name ?? tc?.functionName ?? 'unknown'
+          const toolStatus = toolPayload.status ?? 'running'
+          const toolResult = toolPayload.result ?? ''
+          const toolError = toolPayload.error ?? ''
+
+          const existingIdx = activeToolCalls.findIndex((item: any) => item.id === toolId)
+          if (existingIdx > -1) {
+            activeToolCalls[existingIdx] = { id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError }
+          } else {
+            activeToolCalls.push({ id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError })
+          }
+
+          writeLog({
+            userId, action: 'AI_TOOL_CALL', status: toolStatus === 'failed' ? 'failed' : 'success', method: 'POST',
+            path: `/api/chats/${chatId}/msgs`,
+            ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
+            latency: Date.now() - startTime,
+            details: { chatId, toolName, toolStatus, toolResult, toolError },
+          }).catch(e => console.error('Tool call log error:', e))
+
+          if (toolStatus !== 'running') {
+            LlmLog.create({
+              type: 'tool_call',
+              userId,
+              chatId,
+              model: toolName,
+              virtual_model: 'tool',
+              tool_name: toolName,
+              tool_status: toolStatus,
+              tool_args: tc?.function?.arguments || '',
+              tool_result: toolStatus === 'completed' ? toolResult : undefined,
+              error: toolStatus === 'completed' ? toolResult : toolError,
+              timestamp: new Date(),
+            }).catch(e => console.error('Failed to save tool call log:', e))
+          }
+
+          res.write(`event: tool\ndata: ${JSON.stringify({ tool: toolName, id: toolId, status: toolStatus, result: toolResult, error: toolError })}\n\n`)
+        } catch (e) {
+          console.error('Failed to parse tool call payload:', e)
+        }
+        return
+      }
+
+      if (data) {
+        hasSeenActivity = true
+        if (ttftMs === null) ttftMs = Date.now() - aiCallStart
+        try {
+          const parsed = JSON.parse(data)
+          if (typeof parsed?.reasoning_token === 'string') {
+            reasoningContent += parsed.reasoning_token
+            res.write(`event: reasoning\ndata: ${JSON.stringify({ token: parsed.reasoning_token })}\n\n`)
+          } else if (typeof parsed?.token === 'string') {
+            fullContent += parsed.token
+            res.write(`event: token\ndata: ${JSON.stringify({ token: parsed.token })}\n\n`)
+          } else {
+            fullContent += data
+            res.write(`event: token\ndata: ${JSON.stringify({ token: data })}\n\n`)
+          }
+        } catch {
+          fullContent += data
+          res.write(`event: token\ndata: ${JSON.stringify({ token: data })}\n\n`)
+        }
+      }
+      },
+    })
 
     function isToolCallPayload(data: string): boolean {
       try {
@@ -403,116 +499,7 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
 
       for (const part of parts) {
         if (!part.trim()) continue
-        const { event, data } = parsePythonEvent(part)
-
-        if (event === 'error') {
-          hasSeenActivity = true
-          let pythonErrMsg        = data ?? 'Unknown stream error'
-          let isMidpointQuotaLeak = false
-          try {
-            const parsed = JSON.parse(data ?? '{}')
-            pythonErrMsg = parsed?.message ?? pythonErrMsg
-            if (parsed?.type === 'QUOTA_EXHAUSTED' || pythonErrMsg.toLowerCase().includes('quota')) {
-              isMidpointQuotaLeak = true
-            }
-          } catch { }
-
-          await writeLog({
-            userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-            path: `/api/chats/${chatId}/msgs`,
-            ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-            latency: Date.now() - startTime,
-            details: { chatId, stage: 'python_stream_error', pythonMessage: pythonErrMsg, targetTier },
-          })
-
-          LlmLog.create({
-            type: 'failure',
-            userId: new mongoose.Types.ObjectId(userId),
-            chatId: new mongoose.Types.ObjectId(chatId),
-            virtual_model: targetTier,
-            mode: targetTier,
-            latency_ms: Date.now() - startTime,
-            error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=python_stream_error error=${pythonErrMsg}`,
-            timestamp: new Date(),
-          }).catch((e: any) => console.error('[LlmLog] Failed to write stream-error log:', e))
-
-          const safeStreamMsg = String(pythonErrMsg).slice(0, 400)
-          res.write(`event: error\ndata: ${JSON.stringify({
-            type:    isMidpointQuotaLeak ? 'QUOTA_EXHAUSTED' : 'STREAM_INTERRUPTED',
-            message: isMidpointQuotaLeak ? pythonErrMsg : `Stream interrupted: ${safeStreamMsg}`,
-          })}\n\n`)
-          continue
-        }
-
-        if (data && isToolCallPayload(data)) {
-          hasSeenActivity = true
-          try {
-            const toolPayload = JSON.parse(data)
-            const tc          = toolPayload.tool_call ?? toolPayload.functionCall ?? toolPayload
-            const toolId      = tc?.id ?? 'unknown'
-            const toolName    = tc?.name ?? tc?.functionName ?? 'unknown'
-            const toolStatus  = toolPayload.status ?? 'running'
-            const toolResult  = toolPayload.result ?? ''
-            const toolError   = toolPayload.error ?? ''
-
-            const existingIdx = activeToolCalls.findIndex((item: any) => item.id === toolId)
-            if (existingIdx > -1) {
-              activeToolCalls[existingIdx] = { id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError }
-            } else {
-              activeToolCalls.push({ id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError })
-            }
-
-            writeLog({
-              userId, action: 'AI_TOOL_CALL', status: toolStatus === 'failed' ? 'failed' : 'success', method: 'POST',
-              path: `/api/chats/${chatId}/msgs`,
-              ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-              latency: Date.now() - startTime,
-              details: { chatId, toolName, toolStatus, toolResult, toolError },
-            }).catch(e => console.error('Tool call log error:', e))
-
-            if (toolStatus !== 'running') {
-              LlmLog.create({
-                type: 'tool_call',
-                userId,
-                chatId,
-                model: toolName,
-                virtual_model: 'tool',
-                tool_name: toolName,
-                tool_status: toolStatus,
-                tool_args: tc?.function?.arguments || '',
-                tool_result: toolStatus === 'completed' ? toolResult : undefined,
-                error: toolStatus === 'completed' ? toolResult : toolError,
-                timestamp: new Date(),
-              }).catch(e => console.error('Failed to save tool call log:', e))
-            }
-
-            res.write(`event: tool\ndata: ${JSON.stringify({ tool: toolName, id: toolId, status: toolStatus, result: toolResult, error: toolError })}\n\n`)
-          } catch (e) {
-            console.error('Failed to parse tool call payload:', e)
-          }
-          continue
-        }
-
-        if (data) {
-          hasSeenActivity = true
-          if (ttftMs === null) ttftMs = Date.now() - aiCallStart
-          try {
-            const parsed = JSON.parse(data)
-            if (typeof parsed?.reasoning_token === 'string') {
-              reasoningContent += parsed.reasoning_token
-              res.write(`event: reasoning\ndata: ${JSON.stringify({ token: parsed.reasoning_token })}\n\n`)
-            } else if (typeof parsed?.token === 'string') {
-              fullContent += parsed.token
-              res.write(`event: token\ndata: ${JSON.stringify({ token: parsed.token })}\n\n`)
-            } else {
-              fullContent += data
-              res.write(`event: token\ndata: ${JSON.stringify({ token: data })}\n\n`)
-            }
-          } catch {
-            fullContent += data
-            res.write(`event: token\ndata: ${JSON.stringify({ token: data })}\n\n`)
-          }
-        }
+        parser.feed(part)
       }
     }
 

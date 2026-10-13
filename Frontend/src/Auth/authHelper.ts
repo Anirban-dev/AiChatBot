@@ -1,3 +1,4 @@
+import Cookies from 'js-cookie'
 import { clearAccessToken, setAccessToken } from './AxiosHelper'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -9,24 +10,27 @@ export interface UserData {
   role?: string
 }
 
-// ─── Cookie Helpers (kept for anything that still needs cookies) ───────────────
+// ─── Cookie Helpers ───────────────────────────────────────────────────────────
 
 const COOKIE_EXPIRES_DAYS = 30
 
+const cookieOptions: Cookies.CookieAttributes = {
+  expires: COOKIE_EXPIRES_DAYS,
+  path: '/',
+  sameSite: 'strict',
+}
+
 export const setCookie = (name: string, value: string, days = COOKIE_EXPIRES_DAYS) => {
-  const expires = new Date(Date.now() + days * 864e5).toUTCString()
-  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Strict`
+  Cookies.set(name, value, { ...cookieOptions, expires: days })
 }
 
 export const getCookie = (name: string): string | null => {
-  const match = document.cookie
-    .split('; ')
-    .find(row => row.startsWith(`${name}=`))
-  return match ? decodeURIComponent(match.split('=')[1]) : null
+  const val = Cookies.get(name)
+  return val !== undefined ? val : null
 }
 
 export const deleteCookie = (name: string) => {
-  document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/`
+  Cookies.remove(name, { path: '/' })
 }
 
 // ─── Current Session ──────────────────────────────────────────────────────────

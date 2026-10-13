@@ -28,7 +28,11 @@ dependencies = [
     "youtube-transcript-api>=1.2.4",
     "torch",
     "torchvision",
-    "torchaudio"
+    "torchaudio",
+    "pendulum",
+    "cachetools",
+    "pydantic-settings",
+    "structlog",
 ]
 
 # torch/torchvision/torchaudio stay pinned to the CPU build (they are still

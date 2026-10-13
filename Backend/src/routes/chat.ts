@@ -4,13 +4,14 @@ import { Message } from '../models/msg'
 import authMiddleware, { AuthRequest } from '../middleware/auth'
 import { genLimiter, midLimiter, strictLimiter, vgenLimiter } from '../utils/ratelimitHelper'
 import { writeLog } from '../utils/logger'
+import { validate, schemas } from '../middleware/validate'
 
 const router = Router()
 
 router.use(authMiddleware)
 
 // Create chat
-router.post('/', strictLimiter, async (req: AuthRequest, res: Response) => {
+router.post('/', strictLimiter, validate({ body: schemas.createChat }), async (req: AuthRequest, res: Response) => {
   try {
     const { title } = req.body as { title?: string }
     const chat = await Chat.create({
@@ -56,7 +57,7 @@ router.get('/allchats', genLimiter, async (req: AuthRequest, res: Response) => {
 })
 
 // Get chat
-router.get('/:id', vgenLimiter, async (req: AuthRequest, res: Response) => {
+router.get('/:id', vgenLimiter, validate({ params: schemas.chatIdParam }), async (req: AuthRequest, res: Response) => {
   try {
     const chat = await Chat.findById((req.params as { id: string }).id)
     if (!chat) return res.status(404).json({ error: 'Chat not found' })
@@ -67,15 +68,11 @@ router.get('/:id', vgenLimiter, async (req: AuthRequest, res: Response) => {
 })
 
 // Rename chat
-router.put('/:id', midLimiter, async (req: AuthRequest, res: Response) => {
+router.put('/:id', midLimiter, validate({ body: schemas.renameChat, params: schemas.chatIdParam }), async (req: AuthRequest, res: Response) => {
   const { id } = req.params as { id: string }
 
   try {
     const { title } = req.body as { title: string }
-
-    if (!title || !title.trim()) {
-      return res.status(400).json({ error: 'Title is required' })
-    }
 
     const chat = await Chat.findOneAndUpdate(
       { _id: id, userId: req.userId },
@@ -113,7 +110,7 @@ router.put('/:id', midLimiter, async (req: AuthRequest, res: Response) => {
 })
 
 // Delete chat
-router.delete('/:id', midLimiter, async (req: AuthRequest, res: Response) => {
+router.delete('/:id', midLimiter, validate({ params: schemas.chatIdParam }), async (req: AuthRequest, res: Response) => {
   const { id } = req.params as { id: string }
 
   try {

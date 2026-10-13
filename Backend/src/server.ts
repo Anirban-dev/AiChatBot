@@ -1,11 +1,17 @@
 import path from 'path';
 import dotenv from 'dotenv';
+import { cleanEnv, str, port } from 'envalid';
 
-// In Docker, env vars are injected via docker-compose, so dotenv is a no-op.
-// For local dev, it loads .env from the project root (2 dirs up from dist/server.js).
 const envPath = path.resolve(__dirname, '../../.env');
 dotenv.config({ path: envPath });
-dotenv.config(); // fallback: also check cwd .env (safe in Docker)
+dotenv.config();
+
+const env = cleanEnv(process.env, {
+  JWT_SECRET: str(),
+  JWT_REFRESH_SECRET: str(),
+  GOOGLE_CLIENT_ID: str(),
+  PORT: port({ default: 3000 }),
+});
 
 const startServer = async () => {
   try {
