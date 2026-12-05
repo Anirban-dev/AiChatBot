@@ -355,6 +355,7 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
     let fullContent      = ''
     let reasoningContent = ''
     let activeToolCalls: Record<string, unknown>[] = []
+    const toolStartedAt: Record<string, number> = {}
     let hasSeenActivity  = false
     let isAborted        = false
     let ttftMs: number | null = null
@@ -371,8 +372,8 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
     })
 
     const parser = createParser({
-      onEvent(event: { type?: string; data?: string }) {
-        const evt = event.type
+      onEvent(event: { event?: string; data?: string }) {
+        const evt = event.event
         const data = event.data
       if (evt === 'error' || data?.startsWith('ERROR:')) {
         hasSeenActivity = true
@@ -432,6 +433,7 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
           }).catch(e => console.error('Tool call log error:', e))
 
           if (toolStatus !== 'running') {
+            const toolLatencyMs = Math.max(0, Date.now() - (toolStartedAt[toolId] ?? Date.now()))
             LlmLog.create({
               type: 'tool_call',
               userId,
@@ -443,8 +445,11 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
               tool_args: tc?.function?.arguments || '',
               tool_result: toolStatus === 'completed' ? toolResult : undefined,
               error: toolStatus === 'completed' ? toolResult : toolError,
+              latency_ms: toolLatencyMs,
               timestamp: new Date(),
             }).catch(e => console.error('Failed to save tool call log:', e))
+          } else {
+            toolStartedAt[toolId] = Date.now()
           }
 
           res.write(`event: tool\ndata: ${JSON.stringify({ tool: toolName, id: toolId, status: toolStatus, result: toolResult, error: toolError })}\n\n`)
@@ -484,25 +489,32 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
       } catch { return false }
     }
 
-    while (true) {
-      if (isAborted || res.destroyed) {
-        try { await reader.cancel() } catch {}
-        break
-      }
+    let streamAborted = false
+    try {
+      while (true) {
+        if (isAborted || res.destroyed) {
+          try { await reader.cancel() } catch {}
+          break
+        }
 
-      const { done, value } = await reader.read()
-      if (done) {
-        const tail = decoder.decode()
-        if (tail) parser.feed(tail)
-        parser.feed('\n\n')
-        break
-      }
+        const { done, value } = await reader.read()
+        if (done) {
+          const tail = decoder.decode()
+          if (tail) parser.feed(tail)
+          parser.feed('\n\n')
+          break
+        }
 
-      const chunkText = decoder.decode(value, { stream: true })
-      if (chunkText) parser.feed(chunkText)
+        const chunkText = decoder.decode(value, { stream: true })
+        if (chunkText) parser.feed(chunkText)
+      }
+    } catch {
+      // Client aborted / stream torn down mid-read: treat as aborted so the
+      // partial response below is persisted instead of dropped.
+      streamAborted = true
     }
 
-    if (isAborted || res.destroyed) {
+    if (isAborted || res.destroyed || streamAborted) {
       const hasPartial = !!(fullContent.trim() || reasoningContent.trim() || activeToolCalls.length > 0)
       if (hasPartial) {
         const partialContent = fullContent.trim()

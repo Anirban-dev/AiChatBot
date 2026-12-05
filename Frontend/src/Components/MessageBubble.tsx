@@ -490,7 +490,7 @@ export const MessageBubble = ({
           )}
           {msg.role === 'assistant' && msg.stopped && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[10px] font-medium">
-              This prompt was stopped
+              Generation stopped - partial response saved
             </span>
           )}
           {isUser && msg.failed && onRetryFailed && (

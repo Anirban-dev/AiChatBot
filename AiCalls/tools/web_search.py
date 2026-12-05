@@ -22,7 +22,12 @@ def _clean_query(query: str) -> str:
 
 @tool
 async def web_search(query: str) -> str:
-    """Search the web using SearXNG with concise keyword queries. Returns top titles, URLs, and snippets."""
+    """Search the web using SearXNG with concise keyword queries. Returns top titles, URLs, and snippets.
+
+    DO NOT use this tool for math, prime numbers, arithmetic, sequences,
+    combinatorics, or anything computable with `run_python`. Use `run_python`
+    for all mathematical or algorithmic questions.
+    """
 
     if not SEARXNG_URL:
         return "Search engine error: SEARXNG_URL is not configured."

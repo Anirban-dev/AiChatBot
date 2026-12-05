@@ -9,6 +9,7 @@
 // the proper history up to that branch point.
 //
 import { Router, Response } from 'express'
+import { createParser } from 'eventsource-parser'
 import { Message } from '../../models/msg'
 import { Chat }    from '../../models/chat'
 import authMiddleware, { AuthRequest } from '../../middleware/auth'
@@ -176,64 +177,117 @@ router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: stri
     // Stream the AI response
     const reader  = response.body.getReader()
     const decoder = new TextDecoder()
-    let buffer = ''
-    let fullContent = ''
+    let fullContent      = ''
     let reasoningContent = ''
-    let currentEvent = ''
-    let isAborted = false
+    const activeToolCalls: Record<string, unknown>[] = []
+    let isAborted  = false
     let isFinished = false
 
     res.on('close', () => {
-      if (!isFinished) isAborted = true
+      if (!isFinished) {
+        isAborted = true
+        fetch(`${process.env.AI_API}/stop`, {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ chat_id: chatId }),
+        }).catch(err => console.error('Failed to call stop on client disconnect (branch):', err))
+      }
     })
 
-    while (true) {
-      if (isAborted || res.destroyed) {
-        try { await reader.cancel() } catch {}
-        break
-      }
-      const { done, value } = await reader.read()
-      if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-
-        if (trimmed.startsWith('event:')) {
-          currentEvent = trimmed.slice(6).trim()
-        } else if (trimmed.startsWith('data:')) {
-          const rawData = trimmed.slice(5).trim()
-          try {
-            const parsed = JSON.parse(rawData)
-            if (currentEvent === 'token' && parsed.token) {
-              fullContent += parsed.token
-              res.write(`event: token\ndata: ${JSON.stringify({ token: parsed.token })}\n\n`)
-            } else if (currentEvent === 'reasoning' && parsed.token) {
-              reasoningContent += parsed.token
-              res.write(`event: reasoning\ndata: ${JSON.stringify({ token: parsed.token })}\n\n`)
-            } else if (currentEvent === 'tool') {
-              res.write(`event: tool\ndata: ${rawData}\n\n`)
-            } else if (currentEvent === 'error') {
-              res.write(`event: error\ndata: ${rawData}\n\n`)
-            }
-          } catch {}
-          currentEvent = ''
-        }
-      }
+    function isToolCallPayload(data: string): boolean {
+      try {
+        const parsed = JSON.parse(data)
+        return !!(parsed?.tool_call || parsed?.type === 'tool_call' || parsed?.functionCall)
+      } catch { return false }
     }
 
-    if (fullContent.trim() || reasoningContent.trim()) {
-      const wasStopped = Boolean(isAborted || res.destroyed)
+    const parser = createParser({
+      onEvent(event: { event?: string; data?: string }) {
+        const evt = event.event
+        const data = event.data
+
+        if (evt === 'error' || data?.startsWith('ERROR:')) {
+          res.write(`event: error\ndata: ${data ?? JSON.stringify({ message: 'Stream error' })}\n\n`)
+          return
+        }
+
+        if (data && isToolCallPayload(data)) {
+          try {
+            const toolPayload = JSON.parse(data)
+            const tc = toolPayload.tool_call ?? toolPayload.functionCall ?? toolPayload
+            const toolId = tc?.id ?? 'unknown'
+            const toolName = tc?.name ?? tc?.functionName ?? 'unknown'
+            const toolStatus = toolPayload.status ?? 'running'
+            const toolResult = toolPayload.result ?? ''
+            const toolError = toolPayload.error ?? ''
+
+            const existingIdx = activeToolCalls.findIndex((item: any) => item.id === toolId)
+            const entry = { id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError }
+            if (existingIdx > -1) {
+              activeToolCalls[existingIdx] = entry
+            } else {
+              activeToolCalls.push(entry)
+            }
+            res.write(`event: tool\ndata: ${JSON.stringify({ tool: toolName, id: toolId, status: toolStatus, result: toolResult, error: toolError })}\n\n`)
+          } catch (e) {
+            console.error('Failed to parse tool call payload (branch):', e)
+          }
+          return
+        }
+
+        if (data) {
+          try {
+            const parsed = JSON.parse(data)
+            if (typeof parsed?.reasoning_token === 'string') {
+              reasoningContent += parsed.reasoning_token
+              res.write(`event: reasoning\ndata: ${JSON.stringify({ token: parsed.reasoning_token })}\n\n`)
+            } else if (typeof parsed?.token === 'string') {
+              fullContent += parsed.token
+              res.write(`event: token\ndata: ${JSON.stringify({ token: parsed.token })}\n\n`)
+            } else {
+              fullContent += data
+              res.write(`event: token\ndata: ${JSON.stringify({ token: data })}\n\n`)
+            }
+          } catch {
+            fullContent += data
+            res.write(`event: token\ndata: ${JSON.stringify({ token: data })}\n\n`)
+          }
+        }
+      },
+    })
+
+    let streamAborted = false
+    try {
+      while (true) {
+        if (isAborted || res.destroyed) {
+          try { await reader.cancel() } catch {}
+          break
+        }
+        const { done, value } = await reader.read()
+        if (done) {
+          const tail = decoder.decode()
+          if (tail) parser.feed(tail)
+          parser.feed('\n\n')
+          break
+        }
+        const chunkText = decoder.decode(value, { stream: true })
+        if (chunkText) parser.feed(chunkText)
+      }
+    } catch {
+      streamAborted = true
+    }
+
+    if (fullContent.trim() || reasoningContent.trim() || activeToolCalls.length > 0) {
+      const wasStopped = Boolean(isAborted || res.destroyed || streamAborted)
+      const persistedContent = fullContent.trim()
+        || (activeToolCalls.length > 0 ? '[Executed Tool Action]' : '')
       const assistantMsg = await Message.create({
         chatId,
         role: 'assistant',
-        content: fullContent.trim(),
+        content: persistedContent,
         reasoning: reasoningContent || undefined,
         stopped: wasStopped,
+        toolCalls: activeToolCalls,
         parentId: String(newUserMessage._id),
         threadRootId: threadRootId,
         threadHeadId: threadHeadId,

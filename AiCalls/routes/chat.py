@@ -22,6 +22,7 @@ from services import vector_store as vs
 from services import session_state as ss
 from state import active_streams, StreamState
 from services import tool_manager
+from services.tool_guard import ToolExecutionGuard
 from lib.mongodb import chat_logs
 from routes.critiq import run_critiq
 
@@ -257,6 +258,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                 return
 
             # ── ALL MODES: stream and run tool calls (small gets run_python only) ──
+            tool_guard = ToolExecutionGuard(max_calls_per_tool=3)
             for iteration in range(MAX_ITERATIONS):
                 st = active_streams.get(chat_id)
                 if st is None or not st.active:
@@ -473,29 +475,24 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
 
                 async def _run(tc):
                     func_name = tc["function"]["name"]
-                    
-                    # For vector_db_search, inject active_path and chat_id into arguments
-                    if func_name == "vector_db_search":
-                        args = json.loads(tc["function"]["arguments"])
-                        args["active_path"] = active_path
-                        args["chat_id"] = chat_id
+                    extra_args = (
+                        {"active_path": active_path, "chat_id": chat_id}
+                        if func_name == "vector_db_search"
+                        else None
+                    )
+                    if extra_args:
                         _log.debug(f"[Tool] vector_db_search with chat_id={chat_id} and active_path of {len(active_path)} messages")
-                    else:
-                        args = json.loads(tc["function"]["arguments"])
-                    
-                    try:
-                        result = await tool_manager.execute(func_name, args)
-                        _log.debug(f"[Tool] {func_name} → OK")
-                        return str(result)[:MAX_TOOL_RESULT]
-                    except Exception as exc:
-                        _log.warning(f"[Tool] {func_name} → error: {exc}")
-                        return f"Tool error: {exc}"
+                    return await tool_guard.execute(
+                        func_name,
+                        tc["function"].get("arguments"),
+                        extra_args=extra_args,
+                        max_result_chars=MAX_TOOL_RESULT,
+                    )
 
                 results = await asyncio.gather(*[_run(tc) for tc in tool_calls])
 
-                for tc, result in zip(tool_calls, results):
+                for tc, (result, is_error) in zip(tool_calls, results):
                     # 1. Tell Node.js the tool finished (Updates MongoDB)
-                    is_error = str(result).startswith("Tool error:")
                     tool_payload = {
                         "tool_call": {
                             "id": tc["id"],
@@ -516,8 +513,46 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                     })
 
             else:
-                fallback_notice = "\n\n[Agent hit the maximum iteration limit without a final answer.]"
-                yield f"data: {json.dumps({'token': fallback_notice})}\n\n"
+                _log.warning(f"[Generate] Hit MAX_ITERATIONS={MAX_ITERATIONS}; running final synthesis without tools chat={chat_id}")
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "Tool call limit reached. Do NOT attempt any more tool calls. "
+                        "Provide your best final answer now using the tool outputs already in the conversation, "
+                        "or concisely explain why the task could not be completed."
+                    ),
+                })
+                synthesis_stream = await client.chat.completions.create(
+                    model=target_model,
+                    messages=messages,
+                    stream=True,
+                    user_id=user_id,
+                    chat_id=chat_id,
+                    mode=mode,
+                    **thinking_kwargs,
+                )
+                state.raw_stream = synthesis_stream._raw_stream
+                synthesis_tokens = 0
+                async for chunk in synthesis_stream:
+                    if not active_streams.get(chat_id, StreamState()).active:
+                        if hasattr(synthesis_stream, 'aclose'):
+                            await synthesis_stream.aclose()
+                        return
+                    if not chunk.choices:
+                        continue
+                    delta = chunk.choices[0].delta
+                    native_reasoning = getattr(delta, "reasoning_content", None)
+                    content = getattr(delta, "content", None)
+                    if native_reasoning:
+                        yield f"data: {json.dumps({'reasoning_token': native_reasoning})}\n\n"
+                    if content:
+                        synthesis_tokens += 1
+                        total_tokens += 1
+                        yield f"data: {json.dumps({'token': content})}\n\n"
+                        await asyncio.sleep(0)
+                if synthesis_tokens == 0:
+                    fallback_notice = "\n\n[Agent hit the maximum iteration limit without a final answer.]"
+                    yield f"data: {json.dumps({'token': fallback_notice})}\n\n"
 
         except RateLimitError:
             _log.warning(f"[RateLimit] Quota hit: chat={chat_id} user={user_id}")

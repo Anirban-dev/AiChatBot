@@ -46,6 +46,7 @@ from typing import AsyncGenerator
 
 from config import LLM_CRITIQ_MODEL, LLM_SMALL_MODEL, client
 from services import tool_manager
+from services.tool_guard import ToolExecutionGuard
 from state import active_streams, StreamState
 
 _log = logging.getLogger("critiq")
@@ -168,7 +169,7 @@ async def run_critiq(
         # messages[0] is the system message built by chat.py (already has
         # state_block, vector_db note, etc.).  We append critiq + thinking hints.
         if messages and messages[0].get("role") == "system":
-            research_tools = "web_search, scrape_url, vector_db_search" if include_vector_db else "web_search, scrape_url"
+            research_tools = "web_search, scrape_url, run_python, vector_db_search" if include_vector_db else "web_search, scrape_url, run_python"
             extra = (
                 "\n\n━━━ CRITIQ MODE: MULTI-AGENT ORCHESTRATOR ━━━\n"
                 "- You are the orchestrator. Plan, research with tools, then synthesise.\n"
@@ -194,6 +195,7 @@ async def run_critiq(
         orchestrator_schemas = _get_orchestrator_schemas(mode, include_vector_db=include_vector_db)
 
         # ── Orchestrator agentic loop ──────────────────────────────────────────
+        tool_guard = ToolExecutionGuard(max_calls_per_tool=3)
         for iteration in range(MAX_ITERATIONS):
             st = active_streams.get(chat_id)
             if st is None or not st.active:
@@ -298,26 +300,25 @@ async def run_critiq(
             })
 
             # ── Execute normal tools concurrently ──────────────────────────────
-            async def _run_tool(tc: dict) -> str:
+            async def _run_tool(tc: dict) -> tuple[str, bool]:
                 func_name = tc["function"]["name"]
-                try:
-                    args = json.loads(tc["function"]["arguments"] or "{}")
-                    if func_name == "vector_db_search":
-                        args["active_path"] = active_path
-                        args["chat_id"]     = chat_id
-                    result = await tool_manager.execute(func_name, args)
-                    _log.debug(f"[Critiq:Tool] {func_name} OK")
-                    return str(result)[:MAX_TOOL_RESULT]
-                except Exception as exc:
-                    _log.warning(f"[Critiq:Tool] {func_name} error: {exc}")
-                    return f"Tool error: {exc}"
+                extra_args = (
+                    {"active_path": active_path, "chat_id": chat_id}
+                    if func_name == "vector_db_search"
+                    else None
+                )
+                return await tool_guard.execute(
+                    func_name,
+                    tc["function"].get("arguments"),
+                    extra_args=extra_args,
+                    max_result_chars=MAX_TOOL_RESULT,
+                )
 
             if normal_calls:
                 normal_results = await asyncio.gather(
                     *[_run_tool(tc) for tc in normal_calls]
                 )
-                for tc, result in zip(normal_calls, normal_results):
-                    is_error = str(result).startswith("Tool error:")
+                for tc, (result, is_error) in zip(normal_calls, normal_results):
                     yield f"data: {json.dumps({'tool_call': {'id': tc['id'], 'name': tc['function']['name']}, 'status': 'failed' if is_error else 'completed', 'result': result if not is_error else '', 'error': result if is_error else ''})}\n\n"
                     messages.append({
                         "role":         "tool",
@@ -386,8 +387,46 @@ async def run_critiq(
             is_tool_call        = False
 
         else:
-            fallback = "\n\n[Critiq orchestrator hit the maximum iteration limit.]"
-            yield f"data: {json.dumps({'token': fallback})}\n\n"
+            _log.warning(f"[Critiq] Hit MAX_ITERATIONS={MAX_ITERATIONS}; running final synthesis without tools chat={chat_id}")
+            messages.append({
+                "role": "system",
+                "content": (
+                    "Tool call limit reached. Do NOT attempt any more tool calls. "
+                    "Provide your best final answer now using the tool outputs already in the conversation, "
+                    "or concisely explain why the task could not be completed."
+                ),
+            })
+            synthesis_stream = await client.chat.completions.create(
+                model=LLM_CRITIQ_MODEL,
+                messages=messages,
+                stream=True,
+                user_id=user_id,
+                chat_id=chat_id,
+                mode=mode,
+                **thinking_kwargs,
+            )
+            state.raw_stream = synthesis_stream._raw_stream
+            synthesis_tokens = 0
+            async for chunk in synthesis_stream:
+                if not active_streams.get(chat_id, StreamState()).active:
+                    if hasattr(synthesis_stream, "aclose"):
+                        await synthesis_stream.aclose()
+                    return
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+                native_reasoning = getattr(delta, "reasoning_content", None)
+                content = getattr(delta, "content", None)
+                if native_reasoning:
+                    yield f"data: {json.dumps({'reasoning_token': native_reasoning})}\n\n"
+                if content:
+                    synthesis_tokens += 1
+                    total_tokens += 1
+                    yield f"data: {json.dumps({'token': content})}\n\n"
+                    await asyncio.sleep(0)
+            if synthesis_tokens == 0:
+                fallback = "\n\n[Critiq orchestrator hit the maximum iteration limit.]"
+                yield f"data: {json.dumps({'token': fallback})}\n\n"
 
     except Exception as exc:
         _log.error(

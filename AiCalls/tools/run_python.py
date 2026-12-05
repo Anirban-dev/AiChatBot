@@ -33,8 +33,25 @@ async def run_python(code: str) -> str:
     if timed_out:
         return (
             f"TIMED OUT: the sandbox was killed after {TIMEOUT_SECONDS:g}s.\n"
+            f"Hint: optimize your algorithm (e.g. use Miller-Rabin for large primes "
+            f"instead of trial division) or reduce the search space.\n"
             f"stdout:\n{stdout}\n"
             f"stderr:\n{stderr}"
+        )
+
+    if exit_code in (126, 127):
+        return (
+            f"PERMANENT TOOL ERROR (do not retry run_python in this conversation): "
+            f"exit_code={exit_code}\n"
+            f"stdout:\n{stdout}\n"
+            f"stderr:\n{stderr}"
+        )
+
+    if exit_code == 0 and not stdout.strip() and not stderr.strip():
+        return (
+            "exit_code: 0\n"
+            "stdout: (empty — nothing was printed; use print(...) to output your result)\n"
+            "stderr:\n"
         )
 
     return (

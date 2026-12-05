@@ -71,8 +71,8 @@ export const ErrorDetailsModal = ({ isOpen, onClose, event }: ErrorDetailsModalP
             
             <div className={`w-full max-h-60 overflow-y-auto rounded-xl p-4 font-mono text-xs leading-relaxed border shadow-inner wrap-break-word whitespace-pre-wrap ${
               event.type === 'failure'
-                ? 'bg-slate-950 text-rose-400 dark:text-rose-400/90 border-slate-900'
-                : 'bg-slate-950 text-emerald-400 dark:text-emerald-400/90 border-slate-900'
+                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-800 border-rose-200 dark:border-rose-800'
+                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-800 border-emerald-200 dark:border-emerald-800'
             }`}>
               {event.error || 'No trace payload captured for this event.'}
             </div>

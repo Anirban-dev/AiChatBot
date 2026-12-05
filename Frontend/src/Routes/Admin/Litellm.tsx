@@ -257,31 +257,7 @@ const LLMTab = ({ onExpired }: Props) => {
         )}
       </div>
 
-      <AgentToolsPanel
-        loading={loadingEvents}
-        logs={
-          toolLogs
-            .filter((l: any) => !toolNameFilter || l.tool_name.includes(toolNameFilter))
-            .filter((l: any) => !toolStatusFilter || l.tool_status === toolStatusFilter)
-            .filter((l: any) => !toolUserFilter || (
-              (typeof l.userId === 'object' && l.userId
-                ? (l.userId.name?.toLowerCase().includes(toolUserFilter.toLowerCase()) ||
-                   l.userId.email?.toLowerCase().includes(toolUserFilter.toLowerCase()))
-                : String(l.userId || '').includes(toolUserFilter))
-            ))
-        }
-        stats={toolStats}
-        statusFilter={toolStatusFilter}
-        nameFilter={toolNameFilter}
-        userFilter={toolUserFilter}
-        onStatusFilterChange={setToolStatusFilter}
-        onNameFilterChange={setToolNameFilter}
-        onUserFilterChange={setToolUserFilter}
-        onDeleteLog={handleDeleteToolLog}
-        onClearAll={handleClearAllToolLogs}
-      />
-
-      {/* Renders the upgraded Tracing Logs Table with active row Deletions & Purge triggers */}
+      {/* Renders the upgraded Tracing Logs Table with active row Deletions & Purge triggers (tool calls are traced here as type=tool_call rows) */}
       <EventsLogTable
         loading={loadingEvents}
         events={filteredEvents}
