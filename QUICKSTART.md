@@ -71,7 +71,7 @@ npm run dev
 
 `docker-compose.dev.yaml` runs only Redis, Qdrant, MongoDB, SearXNG and
 Crawl4AI; it does not build the app. Never set the fallback in production. See
-[`AiCalls/docs/SANDBOX.md`](AiCalls/docs/SANDBOX.md).
+[`docs/SANDBOX.md`](docs/SANDBOX.md).
 
 ## 4. Start the stack
 

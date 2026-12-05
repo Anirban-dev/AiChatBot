@@ -30,7 +30,7 @@ toolset; `critiq` uses its own orchestrator.
 
 ## Python sandbox
 
-> **Full developer guide:** [`docs/SANDBOX.md`](docs/SANDBOX.md) - architecture,
+> **Full developer guide:** [`SANDBOX.md`](SANDBOX.md) - architecture,
 > security model, the 3-lock dev fallback, testing, and troubleshooting.
 
 Build the sandbox image once per Docker daemon (from the repository root):
@@ -57,7 +57,7 @@ The Docker daemon the app talks to must register the `runsc` OCI runtime
 `runsc` fails closed with exit code `126`. A dev-only fallback is available
 behind three locks (`runsc` absent + `SANDBOX_DEV_ALLOW_RUNC=1` + `APP_ENV`/`ENV`
 not `production`); production can never use `runc`. See
-[`docs/SANDBOX.md`](docs/SANDBOX.md).
+[`SANDBOX.md`](SANDBOX.md).
 
 Code arrives on stdin (`python -I -`), nothing is mounted from the host, output
 is capped at 4,000 characters, and the container is force-removed after 10s.
@@ -102,7 +102,7 @@ npm run dev
 
 `docker-compose.dev.yaml` runs only Redis, Qdrant, MongoDB, SearXNG and
 Crawl4AI; it does not build or start the app. Never set the fallback in
-production. See [`docs/SANDBOX.md`](docs/SANDBOX.md).
+production. See [`SANDBOX.md`](SANDBOX.md).
 
 ## Run locally
 

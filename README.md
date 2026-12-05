@@ -41,6 +41,18 @@ The system is split into three main components:
 
 ---
 
+## 📚 Documentation
+
+All project documentation lives in [`docs/`](docs/):
+
+| Document | Contents |
+|---|---|
+| [`docs/AICALLS.md`](docs/AICALLS.md) | AiCalls service layout, tools, and configuration |
+| [`docs/SANDBOX.md`](docs/SANDBOX.md) | Python sandbox architecture, security model, and dev fallback |
+| [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) | Prometheus, Grafana, and Langfuse setup |
+
+Root-level guides: [`README.md`](README.md) (this file) and [`QUICKSTART.md`](QUICKSTART.md).
+
 ## 💻 Setup & Installation
 
 ### Prerequisites
@@ -164,7 +176,7 @@ npm run dev
 
 `docker-compose.dev.yaml` contains only the supporting services (Redis, Qdrant,
 MongoDB, SearXNG, Crawl4AI); it does not build the app. Production must not set
-the fallback. Full guide: [`AiCalls/docs/SANDBOX.md`](AiCalls/docs/SANDBOX.md).
+the fallback. Full guide: [`docs/SANDBOX.md`](docs/SANDBOX.md).
 
 ### Administrative Scripts
 

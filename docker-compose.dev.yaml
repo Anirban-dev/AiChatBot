@@ -16,7 +16,7 @@ name: chatai
 #
 # The sandbox dev fallback is NOT enabled here; it is an application setting.
 # Put APP_ENV=development and SANDBOX_DEV_ALLOW_RUNC=1 in .env when running
-# AiCalls in the dev workspace (see AiCalls/docs/SANDBOX.md).
+# AiCalls in the dev workspace (see docs/SANDBOX.md).
 #
 # NEVER enable SANDBOX_DEV_ALLOW_RUNC in production.
 

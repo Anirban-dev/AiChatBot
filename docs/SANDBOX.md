@@ -399,7 +399,7 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 - **Remove the dev image (optional):**
   `docker exec -u 1002 workspace bash -lc 'docker rmi aicalls-sandbox:latest'`.
 - **Host gVisor:** do not remove `runsc` from the host daemon; if you must,
-  restore the `daemon.json` backup and restart Docker (see `/srv/README.md`).
+  restore the `daemon.json` backup and restart Docker.
 
 ## 10. File map
 
