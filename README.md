@@ -176,7 +176,9 @@ npm run dev
 
 `docker-compose.dev.yaml` contains only the supporting services (Redis, Qdrant,
 MongoDB, SearXNG, Crawl4AI); it does not build the app. Production must not set
-the fallback. Full guide: [`docs/SANDBOX.md`](docs/SANDBOX.md).
+the fallback. The production checklist (register `runsc`, build on the host
+daemon, set `APP_ENV=production`) is in
+[`docs/SANDBOX.md`](docs/SANDBOX.md).
 
 ### Administrative Scripts
 

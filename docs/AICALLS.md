@@ -76,6 +76,10 @@ Environment variables:
 | `SANDBOX_DEV_ALLOW_RUNC` | unset (fallback disabled) |
 | `APP_ENV` / `ENV` | unset (`production` blocks the fallback) |
 
+Production requires `runsc` on the host daemon, the image built on that same
+daemon, `APP_ENV=production`, and no `SANDBOX_DEV_ALLOW_RUNC`. See
+[`SANDBOX.md`](SANDBOX.md#4-enabling-production-mode-properly).
+
 Smoke test (repository root):
 
 ```bash

@@ -116,7 +116,116 @@ Everything else is unchanged: `--network=none`, `--read-only`, `--tmpfs`,
 `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 1000:1000`,
 memory/CPU/PID limits, the timeout, and the output cap.
 
-## 4. Security model (defense in depth)
+## 4. Enabling production mode properly
+
+Production means all four things are true:
+
+1. the host Docker daemon advertises `runsc`,
+2. `aicalls-sandbox:latest` is built on that same daemon,
+3. `APP_ENV=production` (or `ENV=production`) is set for AiCalls, and
+4. `SANDBOX_DEV_ALLOW_RUNC` is unset (or `0`).
+
+### 4.1 Register gVisor on the host daemon
+
+Run these on the host, not inside `dev@workspace`:
+
+```bash
+# 1. Install runsc and note the binary path (usually /usr/bin/runsc).
+runsc --version
+command -v runsc
+
+# 2. Back up the daemon config before editing it.
+sudo cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
+```
+
+Merge this into `/etc/docker/daemon.json` (keep any existing keys):
+
+```json
+{
+  "runtimes": {
+    "runsc": {
+      "path": "/usr/bin/runsc"
+    }
+  }
+}
+```
+
+```bash
+# 3. Restart Docker and confirm the daemon advertises runsc.
+sudo systemctl restart docker
+docker info --format '{{json .Runtimes}}'
+# {"runc":...,"runsc":{"path":"/usr/bin/runsc"},...}
+```
+
+If `runsc` is not in that output, stop: the app will fail closed with `126`.
+
+### 4.2 Build the sandbox image on the same daemon
+
+`--pull=never` is enforced, so the image must already exist locally on the
+daemon AiCalls talks to. Building it only in the workspace DinD does not help
+the host.
+
+```bash
+npm run build:sandbox
+# equivalent:
+docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
+
+docker images aicalls-sandbox
+```
+
+### 4.3 Set the production environment
+
+In the production `.env` (or the `aicalls` service environment):
+
+```dotenv
+APP_ENV=production
+# ENV=production is an alias; either one is enough.
+# SANDBOX_DEV_ALLOW_RUNC must be unset or 0.
+```
+
+If AiCalls runs in Compose, also make sure the `aicalls` service mounts
+`/var/run/docker.sock` and receives `APP_ENV=production` (from `.env` or its
+`environment:` list).
+
+Never set `SANDBOX_DEV_ALLOW_RUNC=1` in production. Even if it is set, lock 1
+still forces `runsc` when the daemon advertises it, and lock 3 blocks the
+fallback when `APP_ENV`/`ENV` is `production`.
+
+### 4.4 Verify before trusting it
+
+```bash
+# 1. The daemon advertises gVisor.
+docker info --format '{{json .Runtimes}}' | grep -o runsc
+
+# 2. The image exists on that daemon.
+docker images aicalls-sandbox
+
+# 3. A container really runs on gVisor, not the host kernel.
+docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
+# Linux version 4.19.0-gvisor ...
+
+# 4. The app-path smoke test passes.
+npm run test:sandbox
+```
+
+Expected for step 4: `[PASS] math`, `[PASS] network`, `[PASS] timeout`,
+exit `0`, and **no** `DEV FALLBACK ACTIVE` warning.
+
+If you see `DEV FALLBACK ACTIVE`, the app is not reaching `runsc` - check the
+socket and the daemon, not the code. If you see `126`, the gate failed closed
+as designed; fix the daemon registration before retrying.
+
+### 4.5 Production invariants
+
+| Requirement | Check |
+|---|---|
+| `runsc` registered on the daemon AiCalls uses | `docker info --format '{{json .Runtimes}}'` |
+| Sandbox image built on that daemon | `docker images aicalls-sandbox` |
+| `APP_ENV=production` (or `ENV=production`) | `docker compose exec aicalls printenv APP_ENV` |
+| `SANDBOX_DEV_ALLOW_RUNC` unset/0 | `docker compose exec aicalls printenv SANDBOX_DEV_ALLOW_RUNC` |
+| Smoke test passes without the fallback warning | `npm run test:sandbox` |
+
+## 5. Security model (defense in depth)
 
 | Layer | Control | Purpose |
 |---|---|---|
@@ -138,7 +247,7 @@ memory/CPU/PID limits, the timeout, and the output cap.
 | Concurrency | 2 | Prevents sandbox flooding. |
 | Gate | 3 locks | Production can never run `runc`. |
 
-## 5. Environment variables
+## 6. Environment variables
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -176,9 +285,9 @@ fallback variable - the gate selects `runsc` regardless.
 > `SANDBOX_DEV_ALLOW_RUNC` is read at call time. Changing `.env` requires
 > restarting the AiCalls process (the app loads `.env` at startup).
 
-## 6. Scripts, images, and the dev compose file
+## 7. Scripts, images, and the dev compose file
 
-### 6.1 Scripts
+### 7.1 Scripts
 
 | Command | What it does |
 |---|---|
@@ -197,7 +306,7 @@ The smoke test runs three cases and exits non-zero if any fails:
 
 Nothing in the application imports these scripts; they are operator tooling.
 
-### 6.2 Image lifecycle - never built automatically
+### 7.2 Image lifecycle - never built automatically
 
 The sandbox image is **not** built on first use. `services/python_sandbox.py`
 always runs `docker run ... --pull=never` and never calls `docker build`.
@@ -220,7 +329,7 @@ npm run build:sandbox
 docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
 ```
 
-### 6.3 Dev dependency compose (`docker-compose.dev.yaml`)
+### 7.3 Dev dependency compose (`docker-compose.dev.yaml`)
 
 `docker-compose.dev.yaml` is a standalone stack for the **supporting services
 only** - Redis, Qdrant, MongoDB, SearXNG and Crawl4AI. It has no `build:`
@@ -278,13 +387,13 @@ Caveats:
 - On a host with `runsc`, do not set the opt-in; gVisor is selected
   automatically.
 - The dev compose stack is for local dependencies only; it never builds the
-  AiCalls or sandbox images. Build those separately (section 6.2).
+  AiCalls or sandbox images. Build those separately (section 7.2).
 
-## 7. Developer testing guide
+## 8. Developer testing guide
 
 Run everything from the repository root (`AiChatBot/`).
 
-### 7.1 Unit tests (no Docker required)
+### 8.1 Unit tests (no Docker required)
 
 These exercise the gate and the command builder directly:
 
@@ -323,7 +432,7 @@ print("gate unit tests passed")
 PY
 ```
 
-### 7.2 End-to-end: fail-closed (no `runsc`, no opt-in)
+### 8.2 End-to-end: fail-closed (no `runsc`, no opt-in)
 
 ```bash
 env -u SANDBOX_DEV_ALLOW_RUNC -u APP_ENV -u ENV \
@@ -337,7 +446,7 @@ PY
 
 Expected: `exit_code: 126` and `Refusing to fall back to runc`.
 
-### 7.3 End-to-end: production lock
+### 8.3 End-to-end: production lock
 
 ```bash
 env -u ENV SANDBOX_DEV_ALLOW_RUNC=1 APP_ENV=production \
@@ -351,7 +460,7 @@ PY
 
 Expected: `exit_code: 126` and a `production` refusal.
 
-### 7.4 End-to-end: dev fallback (math, network, timeout)
+### 8.4 End-to-end: dev fallback (math, network, timeout)
 
 ```bash
 env -u APP_ENV -u ENV SANDBOX_DEV_ALLOW_RUNC=1 \
@@ -365,7 +474,7 @@ The script loads the root `.env` before importing the sandbox, matching the app
 boot. Putting the gate variables in `.env` therefore works without a prefix;
 inline environment variables still take precedence.
 
-### 7.5 Host verification (gVisor)
+### 8.5 Host verification (gVisor)
 
 With the host daemon:
 
@@ -380,7 +489,7 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 # Linux version 4.19.0-gvisor ...
 ```
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -394,7 +503,7 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 | `docker CLI is not installed` | `docker` not on PATH in the AiCalls image | Use the provided `AiCalls/Dockerfile` (installs the CLI). |
 | Leftover `aicalls-python-*` containers | Timeout/cancel cleanup failed | `docker ps -a --filter label=aicalls.sandbox=1`, then `docker rm -f <name>`. |
 
-## 9. Rollback
+## 10. Rollback
 
 - **Disable the dev fallback:** unset `SANDBOX_DEV_ALLOW_RUNC` and restart
   AiCalls. The sandbox returns to strict fail-closed.
@@ -407,7 +516,7 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 - **Host gVisor:** do not remove `runsc` from the host daemon; if you must,
   restore the `daemon.json` backup and restart Docker.
 
-## 10. File map
+## 11. File map
 
 | Path | Role |
 |---|---|

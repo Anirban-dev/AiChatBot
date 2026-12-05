@@ -110,3 +110,6 @@ cd ../AiCalls && uv run main.py --active
 - Config probe (auth):    `curl` of `GET /api/config-status` → `{ "configured": true, ... }`
 - Admin provider list:    `Admin → AI APIs` page
 - Python sandbox:         `npm run test:sandbox` (or `python scripts/test_sandbox.py`)
+- Production sandbox:     register `runsc` on the host daemon, build the image
+                          there, set `APP_ENV=production`, and leave
+                          `SANDBOX_DEV_ALLOW_RUNC` unset. See `docs/SANDBOX.md`.
