@@ -32,7 +32,7 @@ services:
     ports:
       - "3001:3000"
     environment:
-      - MONGO_URI=${MONGO_URI:-mongodb://mongodb:27017/AiAssistant}
+      - MONGO_URI=${MONGO_URI:-mongodb://mongodb:27017/AiAssistant_dev}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
@@ -63,12 +63,12 @@ services:
     environment:
       - PYTHONUTF8=${PYTHONUTF8:-1}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379}
-      - MONGO_URI=${MONGO_URI:-mongodb://mongodb:27017/AiAssistant}
+      - MONGO_URI=${MONGO_URI:-mongodb://mongodb:27017/AiAssistant_dev}
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
       - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
       - QDRANT_API_KEY=${QDRANT_API_KEY:-}
-      - QDRANT_COLLECTION_PREFIX=${QDRANT_COLLECTION_PREFIX:-chat}
+      - QDRANT_COLLECTION_PREFIX=${QDRANT_COLLECTION_PREFIX:-chat_dev}
       - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
       - CRAWL4AI_URL=${CRAWL4AI_URL:-http://crawl4ai:11235}
       - CRAWL4AI_API_TOKEN=${CRAWL4AI_API_TOKEN:-your_custom_secret_password}
