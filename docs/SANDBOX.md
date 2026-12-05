@@ -360,6 +360,10 @@ env -u APP_ENV -u ENV SANDBOX_DEV_ALLOW_RUNC=1 \
 Expected: `[PASS] math`, `[PASS] network`, `[PASS] timeout`, exit `0`, plus the
 `DEV FALLBACK ACTIVE` warning.
 
+The script loads the root `.env` before importing the sandbox, matching the app
+boot. Putting the gate variables in `.env` therefore works without a prefix;
+inline environment variables still take precedence.
+
 ### 7.5 Host verification (gVisor)
 
 With the host daemon:
@@ -379,7 +383,8 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `exit_code: 126` + `Refusing to fall back to runc` | `runsc` not registered and no dev opt-in | Host: install/register `runsc`. Dev: set `SANDBOX_DEV_ALLOW_RUNC=1` and keep `APP_ENV` not production. |
+| `exit_code: 126` + `Refusing to fall back to runc` | `runsc` not registered and no dev opt-in | Host: install/register `runsc`. Dev: set `SANDBOX_DEV_ALLOW_RUNC=1` and keep `APP_ENV` not production (in `.env` or inline). |
+| All three smoke tests return `126` | The test ran without the dev opt-in | The script prints the exact command; set the two gate variables in `.env` and re-run. |
 | `exit_code: 126` + `APP_ENV/ENV is 'production'` | Production lock | Unset `APP_ENV`/`ENV` only in dev. Production must use the host gVisor daemon. |
 | `Sandbox image 'aicalls-sandbox:latest' is not available locally` | Image missing on the daemon the app uses | Build it on that daemon (host vs workspace DinD). `--pull=never` blocks auto-pull. |
 | `unknown runtime runsc` | Runtime name/path mismatch | Check `docker info --format '{{json .Runtimes}}'`; verify `/usr/bin/runsc`. |

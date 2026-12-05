@@ -86,6 +86,9 @@ npm run test:sandbox
 SANDBOX_DEV_ALLOW_RUNC=1 npm run test:sandbox
 ```
 
+The smoke test loads the root `.env` first (like the app), so setting the gate
+variables there also works; inline environment variables take precedence.
+
 The sandbox image is **not** built automatically. Build it once per Docker
 daemon with `npm run build:sandbox` (or `scripts/build-sandbox.sh`); Compose
 builds only the AiCalls app image.
