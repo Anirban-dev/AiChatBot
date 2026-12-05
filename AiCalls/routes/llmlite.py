@@ -61,6 +61,8 @@ async def ping_model(req: dict = Body(...)):
         prefix = f"{provider}/"
         if not model.startswith(prefix):
             target_model = f"{provider}/{model}"
+    elif provider == "custom" and "/" not in model and api_base:
+        target_model = f"openai/{model}"
 
     start_time = time.monotonic()
 

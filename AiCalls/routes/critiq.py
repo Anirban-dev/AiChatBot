@@ -93,9 +93,9 @@ _DELEGATE_TOOL_SCHEMA: dict = {
 }
 
 
-def _get_orchestrator_schemas(mode: str) -> list[dict]:
+def _get_orchestrator_schemas(mode: str, include_vector_db: bool = True) -> list[dict]:
     """All normal tool schemas PLUS the delegate_to_worker pseudo-tool."""
-    schemas = tool_manager.get_schemas(mode)  # includes vector_db_search for critiq
+    schemas = tool_manager.get_schemas(mode, include_vector_db=include_vector_db)
     schemas.append(_DELEGATE_TOOL_SCHEMA)
     return schemas
 
@@ -140,12 +140,13 @@ async def _run_worker(
 
 async def run_critiq(
     *,
-    chat_id:        str,
-    user_id:        str,
-    messages:       list[dict],
-    active_path:    list,
-    mode:           str  = "critiq",
-    enable_thinking: bool = False,
+    chat_id:           str,
+    user_id:           str,
+    messages:          list[dict],
+    active_path:       list,
+    mode:              str  = "critiq",
+    enable_thinking:   bool = False,
+    include_vector_db: bool = True,
 ) -> AsyncGenerator[str, None]:
     """
     Main critiq multi-agent generator. Yields SSE-formatted strings.
@@ -167,12 +168,13 @@ async def run_critiq(
         # messages[0] is the system message built by chat.py (already has
         # state_block, vector_db note, etc.).  We append critiq + thinking hints.
         if messages and messages[0].get("role") == "system":
+            research_tools = "web_search, scrape_url, vector_db_search" if include_vector_db else "web_search, scrape_url"
             extra = (
                 "\n\n━━━ CRITIQ MODE: MULTI-AGENT ORCHESTRATOR ━━━\n"
                 "- You are the orchestrator. Plan, research with tools, then synthesise.\n"
                 "- Use delegate_to_worker to parallelise pure writing/analysis tasks "
                 "(max 2 workers). Workers have no tools — give them all context they need.\n"
-                "- Do your own research (web_search, scrape_url, vector_db_search) "
+                f"- Do your own research ({research_tools}) "
                 "before delegating; workers cannot search.\n"
                 "- Be token-efficient: delegate only when parallel generation saves "
                 "meaningful time or improves quality."
@@ -189,7 +191,7 @@ async def run_critiq(
         if enable_thinking:
             thinking_kwargs = {"thinking": {"type": "enabled", "budget_tokens": 8000}}
 
-        orchestrator_schemas = _get_orchestrator_schemas(mode)
+        orchestrator_schemas = _get_orchestrator_schemas(mode, include_vector_db=include_vector_db)
 
         # ── Orchestrator agentic loop ──────────────────────────────────────────
         for iteration in range(MAX_ITERATIONS):

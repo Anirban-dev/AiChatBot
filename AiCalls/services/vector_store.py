@@ -180,6 +180,21 @@ def get_store(chat_id: str) -> QdrantVectorStore | None:
     return store
 
 
+def has_documents(chat_id: str) -> bool:
+    """True only when this chat has a Qdrant collection with at least one point."""
+    if not chat_id:
+        return False
+
+    name = get_collection_name(chat_id)
+    try:
+        if not collection_exists(name):
+            return False
+        return get_client().count(collection_name=name).count > 0
+    except Exception as e:
+        print(f"[VectorStore] Document check failed for chat '{chat_id}': {e}")
+        return False
+
+
 async def add_documents(docs: list[Document], chat_id: str) -> None:
     async with _get_lock(chat_id):
         name = get_collection_name(chat_id)

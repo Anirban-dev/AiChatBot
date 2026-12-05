@@ -8,10 +8,11 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from tools.scrap_url import scrape_url
 from tools.web_search import web_search
 from tools.vector_db_search import vector_db_tool
+from tools.run_python import run_python
 
 _log = logging.getLogger(__name__)
 
-_BASE_TOOLS = (web_search, scrape_url)
+_BASE_TOOLS = (web_search, scrape_url, run_python)
 _vector_db_tool = vector_db_tool
 _ALL_TOOLS = (*_BASE_TOOLS, _vector_db_tool)
 _TOOL_MAP = {tool.name: tool for tool in _ALL_TOOLS}
@@ -23,8 +24,12 @@ def _vector_db_enabled(mode: str) -> bool:
 
 
 @lru_cache(maxsize=None)
-def _schemas_for_mode(mode: str) -> tuple[dict, ...]:
-    tools = (*_BASE_TOOLS, _vector_db_tool) if _vector_db_enabled(mode) else _BASE_TOOLS
+def _schemas_for_mode(mode: str, include_vector_db: bool = True) -> tuple[dict, ...]:
+    tools = (
+        (*_BASE_TOOLS, _vector_db_tool)
+        if (_vector_db_enabled(mode) and include_vector_db)
+        else _BASE_TOOLS
+    )
     schemas = []
 
     for tool_obj in tools:
@@ -36,30 +41,33 @@ def _schemas_for_mode(mode: str) -> tuple[dict, ...]:
     return tuple(schemas)
 
 
-def get_schemas(mode: str = 'large') -> list[dict]:
+def get_schemas(mode: str = 'large', include_vector_db: bool = True) -> list[dict]:
     """
     Return OpenAI-format function schemas for available tools based on mode.
-    
+
     Args:
         mode: The current mode ('small', 'large', 'thinking', 'critiq')
               Vector DB is available for 'large', 'thinking' and 'critiq' modes
+        include_vector_db: Whether uploaded documents exist/are referenced in the chat
     """
-    return list(deepcopy(_schemas_for_mode(mode)))
+    return list(deepcopy(_schemas_for_mode(mode, include_vector_db)))
 
 
-def get_tools(mode: str = 'large') -> dict:
+def get_tools(mode: str = 'large', include_vector_db: bool = True) -> dict:
     """
     Get the available tools map for the current mode.
-    
+
     Args:
         mode: The current mode ('small', 'large', 'thinking', 'critiq', or another value)
+        include_vector_db: Whether uploaded documents exist for this chat
     """
     available_tools = _TOOL_MAP.copy()
-    
-    # Remove vector DB tool for small mode
-    if mode == 'small':
-        available_tools.pop(_vector_db_tool.name)
-    
+
+    # Vector DB is only offered for capable modes and only when the chat
+    # actually has indexed documents in Qdrant.
+    if mode == 'small' or not (_vector_db_enabled(mode) and include_vector_db):
+        available_tools.pop(_vector_db_tool.name, None)
+
     return available_tools
 
 

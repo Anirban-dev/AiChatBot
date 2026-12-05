@@ -1,19 +1,35 @@
+import asyncio
+
 import httpx  # type: ignore
 from langchain_core.tools import tool  # type: ignore
 from config import SEARXNG_URL
 
-# Domains that push high-level background info instead of live/volatile numbers
-STATIC_DOMAINS_TO_DEPRIORITIZE = {
-    "wikipedia.org",
-    "wikimedia.org",
-    "wiktionary.org",
-    "dictionary.com",
-    "britannica.com",
-}
+# SearXNG runs on the local Docker network, so failures are usually transient
+# (container restart, 429 bot-detection, brief 502). Retry once before giving up.
+MAX_ATTEMPTS = 2
+RETRY_BACKOFF_SECONDS = 0.5
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+REQUEST_TIMEOUT_SECONDS = 12.0
+
+
+def _clean_query(query: str) -> str:
+    """Normalize an LLM-supplied query before sending it to SearXNG."""
+    cleaned = " ".join((query or "").split()).strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
 
 @tool
 async def web_search(query: str) -> str:
-    """Search the web using SearXNG. Returns top search titles, URLs, and snippets."""
+    """Search the web using SearXNG with concise keyword queries. Returns top titles, URLs, and snippets."""
+
+    if not SEARXNG_URL:
+        return "Search engine error: SEARXNG_URL is not configured."
+
+    clean_query = _clean_query(query)
+    if not clean_query:
+        return "Search query cannot be empty."
 
     base_url = SEARXNG_URL.rstrip("/")
 
@@ -25,51 +41,90 @@ async def web_search(query: str) -> str:
         "X-Real-IP": "127.0.0.1",
     }
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(15.0), follow_redirects=True) as client:
-        try:
-            search_res = await client.get(
-                f"{base_url}/search",
-                params={"q": query, "format": "json"},
-                headers=proxy_headers,
-            )
-            search_res.raise_for_status()
-        except httpx.HTTPStatusError as e:
-            return f"Search engine error: {e.response.status_code}. Check SearXNG config."
-        except Exception as e:
-            return f"Failed to connect to SearXNG at {base_url}. Error: {e}"
+    search_res: httpx.Response | None = None
+    last_error = "unknown error"
 
-        try:
-            raw_results = search_res.json().get("results", [])
-        except ValueError:
-            return f"SearXNG returned non-JSON format: {search_res.text[:200]}"
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS),
+        follow_redirects=True,
+    ) as client:
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                response = await client.get(
+                    f"{base_url}/search",
+                    params={
+                        "q": clean_query,
+                        "format": "json",
+                        "categories": "general",
+                    },
+                    headers=proxy_headers,
+                )
+            except httpx.TransportError as exc:
+                last_error = str(exc)
+                if attempt < MAX_ATTEMPTS:
+                    await asyncio.sleep(RETRY_BACKOFF_SECONDS)
+                    continue
+                return (
+                    f"Failed to connect to SearXNG at {base_url} after "
+                    f"{MAX_ATTEMPTS} attempts. Error: {exc}"
+                )
 
-        if not raw_results:
-            return "SearXNG returned zero search results for this query."
+            if response.status_code in RETRYABLE_STATUS and attempt < MAX_ATTEMPTS:
+                last_error = f"HTTP {response.status_code}"
+                delay = RETRY_BACKOFF_SECONDS
+                retry_after = response.headers.get("Retry-After", "").strip()
+                if retry_after.isdigit():
+                    delay = min(float(retry_after), 3.0)
+                await asyncio.sleep(delay)
+                continue
 
-        # Separate static/background sites from dynamic live-data sources
-        dynamic_results = []
-        static_results = []
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                return (
+                    f"Search engine error: {exc.response.status_code}. "
+                    "Check SearXNG config."
+                )
 
-        for item in raw_results:
-            url = item.get("url", "").lower()
-            if any(domain in url for domain in STATIC_DOMAINS_TO_DEPRIORITIZE):
-                static_results.append(item)
-            else:
-                dynamic_results.append(item)
+            search_res = response
+            break
 
-        # Re-rank: prioritize dynamic live sources first, expanding capacity to top 10
-        prioritized_results = (dynamic_results + static_results)[:10]
+    if search_res is None:
+        return f"Search engine error: {last_error}. Check SearXNG config."
 
-        search_output = []
-        for idx, item in enumerate(prioritized_results, 1):
-            title = item.get("title", "No Title")
-            url = item.get("url", "")
-            snippet = item.get("content", "No snippet available.").strip()
+    try:
+        payload = search_res.json()
+    except ValueError:
+        return f"SearXNG returned non-JSON format: {search_res.text[:200]}"
 
-            search_output.append(
-                f"{idx}. Title: {title}\n"
-                f"   URL: {url}\n"
-                f"   Snippet: {snippet}"
-            )
+    raw_results = payload.get("results", [])
+    answers = payload.get("answers", [])
 
-        return "\n\n".join(search_output)
+    if not raw_results and not answers:
+        return "SearXNG returned zero search results for this query."
+
+    # Preserve SearXNG's relevance score ordering (highest score first)
+    # instead of burying authoritative reference sites behind low-score results.
+    valid_results = [
+        item for item in raw_results
+        if item.get("url") and item.get("title")
+    ]
+    valid_results.sort(key=lambda item: item.get("score", 0), reverse=True)
+    top_results = valid_results[:8]
+
+    search_output = []
+    if answers:
+        search_output.append("Direct Answer: " + " | ".join(str(a) for a in answers[:3]))
+
+    for idx, item in enumerate(top_results, 1):
+        title = item.get("title", "No Title").strip()
+        url = item.get("url", "").strip()
+        snippet = (item.get("content") or "No snippet available.").strip()
+
+        search_output.append(
+            f"{idx}. Title: {title}\n"
+            f"   URL: {url}\n"
+            f"   Snippet: {snippet}"
+        )
+
+    return "\n\n".join(search_output)

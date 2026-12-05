@@ -44,6 +44,22 @@ def build_thinking_kwargs(mode: str, enable_thinking: bool) -> dict:
     return {"thinking": {"type": "enabled", "budget_tokens": 8000}}
 
 
+def build_tool_schemas(mode: str, include_vector_db: bool) -> list[dict]:
+    """Tool schemas offered to the model for this request.
+
+    The `small` fast tier gets only `run_python`, so math stays verified
+    without turning on the slower search/scrape/vector tool loop. All
+    tool-capable tiers get their normal toolset.
+    """
+    if mode == "small":
+        return [
+            schema
+            for schema in tool_manager.get_schemas("large", include_vector_db=False)
+            if schema.get("function", {}).get("name") == "run_python"
+        ]
+    return tool_manager.get_schemas(mode, include_vector_db=include_vector_db)
+
+
 async def _write_chat_log(doc: dict):
     try:
         doc["timestamp"] = datetime.now(_IST)
@@ -101,12 +117,22 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
         # ── 2. BUILD SYSTEM PROMPT ────────────────────────────────────────────
         system = build_system_prompt()
 
-        # Check if vector DB tool is available
-        vector_db_available = tool_manager.is_vector_db_available(mode)
-        
-        # If vector DB is available, note it in system prompt
+        # Gate vector DB tool & prompt hint on whether uploaded documents exist or are referenced
+        has_documents = bool(
+            file_info
+            or any(msg.get("fileInfo") for msg in active_path)
+        )
+        if not has_documents and tool_manager.is_vector_db_available(mode):
+            try:
+                has_documents = await asyncio.to_thread(vs.has_documents, chat_id)
+            except Exception as e:
+                _log.debug(f"[VectorDB] Document check failed for chat={chat_id}: {e}")
+
+        vector_db_available = tool_manager.is_vector_db_available(mode) and has_documents
+
+        # If vector DB is available and documents exist, note it in system prompt
         if vector_db_available:
-            system += "\n\n━━━ VECTOR DATABASE ━━━\n- You have access to a vector database containing uploaded documents.\n- Use the vector_db_search tool when you need information from files.\n- Only call this tool if the user has uploaded relevant documents."
+            system += "\n\n━━━ VECTOR DATABASE ━━━\n- You have access to a vector database containing uploaded documents.\n- Use the vector_db_search tool when you need information from files.\n- Only call this tool for questions about the user's uploaded documents."
 
         if mode == "thinking":
             system += (
@@ -223,49 +249,14 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                     active_path=active_path,
                     mode=mode,
                     enable_thinking=enable_thinking,
+                    include_vector_db=vector_db_available,
                 ):
                     if not active_streams.get(chat_id, StreamState()).active:
                         return
                     yield sse_chunk
                 return
 
-            # ── SMALL MODE: no tools, pure streaming ──────────────────────────
-            if mode == "small":
-                # For small mode, don't pass tools (including vector DB)
-                stream = await client.chat.completions.create(
-                    model=target_model,
-                    messages=messages,
-                    stream=True,
-                    user_id=user_id,
-                    chat_id=chat_id,
-                    mode=mode,
-                )
-                state.raw_stream = stream._raw_stream
-
-                try:
-                    async for chunk in stream:
-                        if not active_streams.get(chat_id, StreamState()).active:
-                            break
-                        delta = chunk.choices[0].delta if chunk.choices else None
-                        if delta:
-                            reasoning = getattr(delta, "reasoning_content", None)
-                            content = getattr(delta, "content", None)
-                            if reasoning:
-                                yield f"data: {json.dumps({'reasoning_token': reasoning})}\n\n"
-                            if content:
-                                if not ttft_logged:
-                                    ttft_ms = int((time.monotonic() - gen_start) * 1000)
-                                    _log.info(f"[TTFT] chat={chat_id} ttft={ttft_ms}ms tier={target_model}")
-                                    ttft_logged = True
-                                total_tokens += 1
-                                yield f"data: {json.dumps({'token': content})}\n\n"
-                            await asyncio.sleep(0)
-                except RateLimitError:
-                    _log.warning(f"[RateLimit] Mid-stream hit: tier={target_model} chat={chat_id}")
-                    yield f"event: error\ndata: {json.dumps({'message': 'Rate limit hit — please wait a moment and try again.'})}\n\n"
-                return
-
-            # ── ALL OTHER MODES: ──────────────────────────────────────────────────────
+            # ── ALL MODES: stream and run tool calls (small gets run_python only) ──
             for iteration in range(MAX_ITERATIONS):
                 st = active_streams.get(chat_id)
                 if st is None or not st.active:
@@ -276,7 +267,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                 stream = await client.chat.completions.create(
                     model=target_model,
                     messages=messages,
-                    tools=tool_manager.get_schemas(mode),
+                    tools=build_tool_schemas(mode, vector_db_available),
                     tool_choice="auto",
                     stream=True,
                     user_id=user_id,
@@ -347,18 +338,27 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                                 if _in_think_block:
                                     end = working.find("</think>", i)
                                     if end == -1:
-                                        # Haven't seen </think> yet — buffer everything
-                                        _think_buffer += working[i:]
+                                        # Stream reasoning live while guarding against partial "</think>" at chunk tail
+                                        tail = working[i:]
+                                        CLOSE_TAG = "</think>"
+                                        partial = ""
+                                        for k in range(1, len(CLOSE_TAG)):
+                                            if tail.endswith(CLOSE_TAG[:k]):
+                                                partial = CLOSE_TAG[:k]
+                                                break
+                                        emit_part = tail[: len(tail) - len(partial)] if partial else tail
+                                        if partial:
+                                            _residual = partial
+                                        if emit_part:
+                                            yield f"data: {json.dumps({'reasoning_token': emit_part})}\n\n"
                                         i = len(working)
                                     else:
-                                        # Found </think> — capture up to it
-                                        _think_buffer += working[i:end]
+                                        # Found </think> — emit remaining reasoning up to it
+                                        emit_part = working[i:end]
                                         _in_think_block = False
                                         i = end + len("</think>")
-                                        # Emit the full thought block as a reasoning event
-                                        if _think_buffer.strip():
-                                            yield f"data: {json.dumps({'reasoning_token': _think_buffer})}\n\n"
-                                            _think_buffer = ""
+                                        if emit_part:
+                                            yield f"data: {json.dumps({'reasoning_token': emit_part})}\n\n"
                                 else:
                                     start = working.find("<think>", i)
                                     if start == -1:
@@ -562,7 +562,14 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
             concurrency_limit.release()
             _active_stream_count = max(0, _active_stream_count - 1)
 
-    return StreamingResponse(generate(), media_type="text/event-stream")
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/agent/stop")

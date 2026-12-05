@@ -8,10 +8,12 @@ from routes.speech import speech_router
 from services.embeddings import get_embeddings
 
 from lib.ratelimit import register_rate_limiter
+from lib.observability import configure_langfuse, setup_prometheus
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # runs on startup
+    configure_langfuse()
     print("[Startup] Warming up cloud embeddings...")
     emb = get_embeddings()
     try:
@@ -32,6 +34,7 @@ app = FastAPI(title="ChatAI Agent", lifespan=lifespan)
 
 # Every request through the FastAPI app is rate limited
 register_rate_limiter(app)
+setup_prometheus(app)
 
 app.include_router(upload_router)
 app.include_router(chat_router)

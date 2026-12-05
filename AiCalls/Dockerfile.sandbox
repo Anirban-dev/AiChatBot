@@ -1,0 +1,23 @@
+# Minimal, stdlib-only Python image for the `run_python` sandbox.
+#
+# Build (from the AiCalls directory, on the server's native architecture):
+#   docker build -f Dockerfile.sandbox -t aicalls-sandbox:latest .
+#
+# The container is always started with --network=none, --read-only,
+# --memory=128m, --pids-limit=32, --cap-drop=ALL and --user 1000:1000.
+# Keeping this image tiny reduces attack surface, pull time and RAM use.
+FROM python:3.12-slim
+
+RUN groupadd --gid 1000 sandboxuser \
+ && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin sandboxuser
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONNOUSERSITE=1 \
+    PYTHONUTF8=1
+
+WORKDIR /tmp
+USER 1000:1000
+
+# The real command is supplied by python_sandbox.py: `python -I -` (code on stdin).
+CMD ["python", "-I", "-"]

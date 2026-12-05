@@ -1,0 +1,44 @@
+"""LangChain tool wrapper around the hardened Python sandbox."""
+
+from langchain_core.tools import tool
+
+from services.python_sandbox import TIMEOUT_SECONDS, run_python as _run_python
+
+
+@tool
+async def run_python(code: str) -> str:
+    """Execute Python 3 code in a hardened, offline sandbox and return the result.
+
+    Use this for EVERY non-trivial calculation: arithmetic beyond simple mental
+    math, large-number arithmetic, primality checks, factorisation, exact
+    decimal/fraction math, combinatorics, statistics, or validating a computed
+    answer. Never guess a computed number and never use web_search for math.
+
+    The sandbox has the Python standard library only (math, decimal, fractions,
+    statistics, itertools, random, ...), no internet, no host files, and a
+    hard 10-second limit. Put the answer in print(...) so it is returned to you.
+    The tool result is added back to the conversation so you can verify it
+    before replying to the user.
+
+    Args:
+        code: A self-contained Python 3 script. Use print() for the answer.
+    """
+    result = await _run_python(code)
+
+    stdout = str(result.get("stdout", ""))
+    stderr = str(result.get("stderr", ""))
+    exit_code = result.get("exit_code")
+    timed_out = bool(result.get("timed_out", False))
+
+    if timed_out:
+        return (
+            f"TIMED OUT: the sandbox was killed after {TIMEOUT_SECONDS:g}s.\n"
+            f"stdout:\n{stdout}\n"
+            f"stderr:\n{stderr}"
+        )
+
+    return (
+        f"exit_code: {exit_code}\n"
+        f"stdout:\n{stdout}\n"
+        f"stderr:\n{stderr}"
+    )

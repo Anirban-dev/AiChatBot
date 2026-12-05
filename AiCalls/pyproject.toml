@@ -33,6 +33,9 @@ dependencies = [
     "cachetools",
     "pydantic-settings",
     "structlog",
+    "prometheus-fastapi-instrumentator>=7.0.0",
+    "prometheus-client>=0.21.0",
+    "langfuse>=2.50.0",
 ]
 
 # torch/torchvision/torchaudio stay pinned to the CPU build (they are still

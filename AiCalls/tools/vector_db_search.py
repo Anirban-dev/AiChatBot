@@ -18,18 +18,21 @@ async def vector_db_search(
     k: int = 4,
     active_path: Optional[list] = None
 ) -> str:
-    """Search through uploaded documents in the current conversation.
-    
-    Use this when you need information from files that were uploaded in this chat.
-    Searches are constrained to the active conversation path.
-    Only use this tool when the user has uploaded relevant documents.
-    
+    """Search ONLY the user's uploaded documents or files attached to this chat.
+
+    DO NOT use this tool for math, arithmetic, prime checks, calculations,
+    general knowledge, coding help, web lookups, or anything not contained in
+    the uploaded files. Use run_python for calculations and web_search for
+    current information.
+    Only invoke it when the user has uploaded files or explicitly asks about
+    their documents.
+
     Args:
         query: The search query string
         chat_id: The current chat ID
         k: Number of top results to return (default: 4)
         active_path: List of messages in the active conversation path (auto-injected by system)
-    
+
     Returns:
         A formatted string containing the search results
     """

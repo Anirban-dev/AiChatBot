@@ -9,6 +9,7 @@ import asyncio
 import logging
 from zoneinfo import ZoneInfo
 from datetime import datetime, timezone
+import httpx
 import litellm
 import litellm.exceptions
 
@@ -38,6 +39,12 @@ litellm.exceptions.MidStreamFallbackError.__init__ = _patched_midstream_init
 from litellm import Router
 from lib.mongodb import llm_logs
 from lib.crypto import decrypt
+from lib.observability import (
+    build_langfuse_metadata,
+    is_langfuse_enabled,
+    record_llm_failure,
+    record_llm_success,
+)
 
 os.environ['LITELLM_LOG'] = 'ERROR'
 
@@ -55,6 +62,14 @@ if not _llm_log.handlers:
 
 # ── Timeouts ──────────────────────────────────────────────────────────────────
 _CONNECT_TIMEOUT = 20.0
+_READ_TIMEOUT    = 300.0  # Max wait (seconds) for first token / slow chunks (set to None for unlimited)
+
+_DEFAULT_TIMEOUT = httpx.Timeout(
+    connect=_CONNECT_TIMEOUT,
+    read=_READ_TIMEOUT,
+    write=30.0,
+    pool=_CONNECT_TIMEOUT,
+)
 
 _IST = ZoneInfo("Asia/Kolkata")
 
@@ -155,9 +170,12 @@ async def _fetch_provider_config() -> dict:
 
         params: dict = {"model": model}
         provider = (doc.get("provider") or "openai").strip().lower()
-        # 'custom' means the admin typed the full litellm string (e.g. openai/gpt-4o)
+        # 'custom' means the admin typed the full litellm string (e.g. openai/gpt-4o);
+        # if they omitted a prefix but supplied an OpenAI-compatible api_base, default to openai/.
         if provider and provider != "custom" and provider not in model:
             params["model"] = f"{provider}/{model}"
+        elif provider == "custom" and "/" not in model and doc.get("api_base"):
+            params["model"] = f"openai/{model}"
         if doc.get("api_base"):
             params["api_base"] = doc["api_base"]
         if doc.get("api_key"):
@@ -186,9 +204,14 @@ async def reload_router():
     """Rebuild the live litellm Router from admin-managed provider configs."""
     global router, CURRENT_CONFIG
     config = await _fetch_provider_config() or {"model_list": []}
-    router = _build_router(config)
-    CURRENT_CONFIG = config
-    _llm_log.info(f"[Router] Reloaded: {len(config['model_list'])} model(s) routed")
+    try:
+        router = _build_router(config)
+        CURRENT_CONFIG = config
+        _llm_log.info(f"[Router] Reloaded: {len(config['model_list'])} model(s) routed")
+    except Exception as exc:
+        _llm_log.error(f"[Router] Failed to build router ({exc}); keeping previous router")
+        if router is None:
+            router = _build_router({"model_list": []})
 
 
 def get_current_config() -> dict:
@@ -256,13 +279,27 @@ async def async_chat_completion(
     start_time = datetime.now(timezone.utc)
     ctx = f"tier={tier_name} user={user_id} chat={chat_id}"
 
+    if is_langfuse_enabled():
+        existing_meta = dict(kwargs.get("metadata") or {})
+        existing_meta.update(
+            build_langfuse_metadata(
+                tier_name=tier_name,
+                user_id=user_id,
+                chat_id=chat_id,
+                mode=mode,
+            )
+        )
+        kwargs["metadata"] = existing_meta
+
     if kwargs.get("stream"):
         # ── STREAMING PATH ────────────────────────────────────────────────────
         _llm_log.info(f"REQUEST (stream) {ctx}")
 
         try:
             if "timeout" not in kwargs:
-                kwargs["timeout"] = _CONNECT_TIMEOUT
+                kwargs["timeout"] = _DEFAULT_TIMEOUT
+            if "stream_timeout" not in kwargs and _READ_TIMEOUT is not None:
+                kwargs["stream_timeout"] = _READ_TIMEOUT
             raw_stream = await router.acompletion(
                 model=tier_name,
                 messages=messages,
@@ -270,6 +307,7 @@ async def async_chat_completion(
             )
         except Exception as e:
             elapsed = int((datetime.now(timezone.utc) - start_time).total_seconds() * 1000)
+            record_llm_failure(tier_name, stream=True, latency_ms=elapsed)
             _log_failure_sync(tier_name, elapsed, e, user_id, chat_id, mode)
             raise
 
@@ -335,6 +373,16 @@ async def async_chat_completion(
                     f"cost=${cost:.6f}"
                 )
                 _llm_log.info(log_msg)
+                record_llm_success(
+                    tier=tier_name,
+                    model=model_name or tier_name,
+                    stream=True,
+                    latency_ms=latency_ms,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    cost=cost,
+                    ttft_ms=ttft_ms,
+                )
                 _schedule_log(
                     type="success",
                     virtual_model=tier_name,
@@ -359,6 +407,7 @@ async def async_chat_completion(
                 if not error_flag:
                     error_flag = True
                     elapsed = int((datetime.now(timezone.utc) - stream_start).total_seconds() * 1000)
+                    record_llm_failure(tier_name, stream=True, latency_ms=elapsed)
                     _log_failure_sync(tier_name, elapsed, exc, user_id, chat_id, mode)
                 raise
 
@@ -370,7 +419,7 @@ async def async_chat_completion(
         _llm_log.info(f"REQUEST (non-stream) {ctx}")
         try:
             if "timeout" not in kwargs:
-                kwargs["timeout"] = _CONNECT_TIMEOUT
+                kwargs["timeout"] = _DEFAULT_TIMEOUT
             response   = await router.acompletion(model=tier_name, messages=messages, **kwargs)
             end_time   = datetime.now(timezone.utc)
             latency_ms = int((end_time - start_time).total_seconds() * 1000)
@@ -392,6 +441,15 @@ async def async_chat_completion(
                 f"cost=${cost:.6f}"
             )
             _llm_log.info(log_msg)
+            record_llm_success(
+                tier=tier_name,
+                model=model_name or tier_name,
+                stream=False,
+                latency_ms=latency_ms,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                cost=cost,
+            )
             _schedule_log(
                 type="success",
                 virtual_model=tier_name,
@@ -409,6 +467,7 @@ async def async_chat_completion(
 
         except Exception as e:
             elapsed = int((datetime.now(timezone.utc) - start_time).total_seconds() * 1000)
+            record_llm_failure(tier_name, stream=False, latency_ms=elapsed)
             _log_failure_sync(tier_name, elapsed, e, user_id, chat_id, mode)
             raise
 
