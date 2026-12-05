@@ -30,6 +30,9 @@ toolset; `critiq` uses its own orchestrator.
 
 ## Python sandbox
 
+> **Full developer guide:** [`docs/SANDBOX.md`](docs/SANDBOX.md) - architecture,
+> security model, the 3-lock dev fallback, testing, and troubleshooting.
+
 Build the sandbox image once per Docker daemon (from the repository root):
 
 ```bash
@@ -40,7 +43,7 @@ AiCalls calls the Docker CLI, so the container needs `/var/run/docker.sock`.
 That socket is root-equivalent host access - keep the service internal, or put
 a restricted socket proxy in front of it in production.
 
-Every run uses gVisor (`runsc`) and:
+Every run uses gVisor (`runsc`) when the daemon advertises it, plus:
 
 ```text
 --rm --runtime=runsc --network=none --read-only
@@ -49,9 +52,12 @@ Every run uses gVisor (`runsc`) and:
 --cap-drop=ALL --security-opt=no-new-privileges --user 1000:1000
 ```
 
-The host Docker daemon must register the `runsc` OCI runtime (gVisor) and the
-image must be built on that same daemon. If `runsc` is missing the sandbox
-fails closed with a non-zero result; it never falls back to `runc`.
+The Docker daemon the app talks to must register the `runsc` OCI runtime
+(gVisor), and the image must be built on that same daemon. By default a missing
+`runsc` fails closed with exit code `126`. A dev-only fallback is available
+behind three locks (`runsc` absent + `SANDBOX_DEV_ALLOW_RUNC=1` + `APP_ENV`/`ENV`
+not `production`); production can never use `runc`. See
+[`docs/SANDBOX.md`](docs/SANDBOX.md).
 
 Code arrives on stdin (`python -I -`), nothing is mounted from the host, output
 is capped at 4,000 characters, and the container is force-removed after 10s.
@@ -67,11 +73,17 @@ Environment variables:
 | `PYTHON_SANDBOX_MAX_CODE` | `20000` |
 | `PYTHON_SANDBOX_MAX_CONCURRENCY` | `2` |
 | `PYTHON_SANDBOX_QUEUE_TIMEOUT` | `2` |
+| `SANDBOX_DEV_ALLOW_RUNC` | unset (fallback disabled) |
+| `APP_ENV` / `ENV` | unset (`production` blocks the fallback) |
 
 Smoke test (repository root):
 
 ```bash
+# host / production daemon (runsc required)
 npm run test:sandbox
+
+# dev workspace DinD (no runsc; all three locks must pass)
+SANDBOX_DEV_ALLOW_RUNC=1 npm run test:sandbox
 ```
 
 ## Run locally

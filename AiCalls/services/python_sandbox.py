@@ -3,14 +3,23 @@
 The model's code is sent on stdin to a throwaway ``python -I -`` container.
 No host path is mounted. Every run enforces the same isolation profile:
 
-  --rm, --runtime=runsc (gVisor), --network=none, --read-only,
+  --rm, --runtime=runsc (gVisor; omitted only by the dev fallback),
+  --network=none, --read-only,
   --tmpfs /tmp:rw,noexec,nosuid,size=16m, 128m RAM (no swap), 0.5 CPU,
   32 PIDs, all capabilities dropped, no-new-privileges, non-root UID/GID 1000,
   and a hard 10s wall-clock timeout.
 
-The sandbox fails closed: if the Docker daemon does not advertise the
-``runsc`` (gVisor) OCI runtime, the run is refused rather than silently
-falling back to ``runc``.
+The sandbox is fail-closed by default: if the Docker daemon does not advertise
+the ``runsc`` (gVisor) OCI runtime, the run is refused with exit code 126
+rather than silently falling back to ``runc``.
+
+Development fallback (three locks, all required):
+  1. ``runsc`` is not registered on the daemon (if it is, gVisor always wins),
+  2. ``SANDBOX_DEV_ALLOW_RUNC=1`` is explicitly set, and
+  3. neither ``APP_ENV`` nor ``ENV`` is ``production``.
+Only then is ``--runtime`` omitted so Docker uses its default ``runc``. Every
+other hardening flag is still applied and a warning is logged. Production can
+never take this path.
 
 Only the standard library is available in the base sandbox image.
 """
@@ -29,8 +38,11 @@ _log = logging.getLogger("python_sandbox")
 
 SANDBOX_IMAGE = os.getenv("PYTHON_SANDBOX_IMAGE", "aicalls-sandbox:latest")
 DOCKER_BIN = os.getenv("PYTHON_SANDBOX_DOCKER_BIN", "docker")
-# gVisor OCI runtime. Hard-coded on purpose: there is no runc fallback.
+# gVisor OCI runtime. gVisor always wins when the daemon advertises it.
 SANDBOX_RUNTIME = "runsc"
+# Docker's default runtime, used only by the dev-only 3-lock fallback below.
+DEV_RUNTIME = "runc"
+DEV_ALLOW_RUNC_ENV = "SANDBOX_DEV_ALLOW_RUNC"
 TIMEOUT_SECONDS = float(os.getenv("PYTHON_SANDBOX_TIMEOUT", "10"))
 MAX_OUTPUT_CHARS = int(os.getenv("PYTHON_SANDBOX_MAX_OUTPUT", "4000"))
 MAX_CODE_CHARS = int(os.getenv("PYTHON_SANDBOX_MAX_CODE", "20000"))
@@ -38,7 +50,8 @@ MAX_CONCURRENCY = max(1, int(os.getenv("PYTHON_SANDBOX_MAX_CONCURRENCY", "2")))
 QUEUE_TIMEOUT_SECONDS = float(os.getenv("PYTHON_SANDBOX_QUEUE_TIMEOUT", "2"))
 
 _sandbox_slots = asyncio.Semaphore(MAX_CONCURRENCY)
-_runtime_checked = False
+# None = not probed yet, True/False = cached daemon capability.
+_runsc_registered: bool | None = None
 
 # Read at most this much from each pipe. The model only ever sees
 # MAX_OUTPUT_CHARS, so this prevents a print loop from exhausting app RAM.
@@ -101,15 +114,15 @@ async def _force_remove(container_name: str) -> None:
 
 
 async def _runsc_available() -> bool:
-    """Return True only if the Docker daemon advertises the gVisor runtime.
+    """Return True if the Docker daemon advertises the gVisor runtime.
 
-    The check is cached after the first success so normal requests pay no
-    extra latency. Any error is treated as unavailable: the sandbox must never
-    silently fall back to runc.
+    The probe result is cached for the process lifetime so normal requests pay
+    no extra latency. Any error is treated as unavailable; the caller then
+    applies the 3-lock fallback gate.
     """
-    global _runtime_checked
-    if _runtime_checked:
-        return True
+    global _runsc_registered
+    if _runsc_registered is not None:
+        return _runsc_registered
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -122,6 +135,7 @@ async def _runsc_available() -> bool:
         )
     except Exception as exc:
         _log.error("[PythonSandbox] could not query Docker runtimes: %s", exc)
+        _runsc_registered = False
         return False
 
     try:
@@ -130,35 +144,72 @@ async def _runsc_available() -> bool:
         with contextlib.suppress(Exception):
             proc.kill()
         _log.error("[PythonSandbox] Docker runtime query timed out")
+        _runsc_registered = False
         return False
 
     if proc.returncode != 0:
         _log.error(
             "[PythonSandbox] Docker runtime query failed (exit %s)", proc.returncode
         )
+        _runsc_registered = False
         return False
 
     try:
         runtimes = json.loads(out.decode("utf-8", errors="replace") or "{}")
     except json.JSONDecodeError:
         _log.error("[PythonSandbox] Docker runtime query returned invalid JSON")
+        _runsc_registered = False
         return False
 
-    if isinstance(runtimes, dict) and SANDBOX_RUNTIME in runtimes:
-        _runtime_checked = True
-        return True
-
-    return False
+    _runsc_registered = isinstance(runtimes, dict) and SANDBOX_RUNTIME in runtimes
+    return _runsc_registered
 
 
-def _command(container_name: str) -> list[str]:
-    """Build the complete docker-run command for one sandbox execution."""
-    return [
-        DOCKER_BIN,
-        "run",
-        "--rm",
-        "-i",
-        f"--runtime={SANDBOX_RUNTIME}",
+def _is_production() -> bool:
+    """True when APP_ENV or ENV is 'production' (case-insensitive)."""
+    return any(
+        (os.getenv(name) or "").strip().lower() == "production"
+        for name in ("APP_ENV", "ENV")
+    )
+
+
+def _resolve_runtime(runsc_available: bool) -> tuple[str | None, str | None]:
+    """Apply the three-lock gate and return ``(runtime, refusal_message)``.
+
+    Lock 1: gVisor always wins when the daemon advertises it.
+    Lock 2: the dev fallback needs ``SANDBOX_DEV_ALLOW_RUNC=1``.
+    Lock 3: production always fails closed, even with the opt-in.
+    """
+    if runsc_available:
+        return SANDBOX_RUNTIME, None
+
+    if os.getenv(DEV_ALLOW_RUNC_ENV, "").strip() != "1":
+        return None, (
+            "Python sandbox unavailable: the 'runsc' (gVisor) OCI runtime is not "
+            "registered on the Docker daemon. Refusing to fall back to runc."
+        )
+
+    if _is_production():
+        return None, (
+            "Python sandbox unavailable: the 'runsc' (gVisor) OCI runtime is not "
+            "registered and APP_ENV/ENV is 'production'. Refusing to fall back "
+            "to runc."
+        )
+
+    return DEV_RUNTIME, None
+
+
+def _command(container_name: str, runtime: str = SANDBOX_RUNTIME) -> list[str]:
+    """Build the complete docker-run command for one sandbox execution.
+
+    ``--runtime`` is emitted only for gVisor. In the dev fallback it is omitted
+    so Docker uses its default runtime (``runc``); every other hardening flag
+    is identical.
+    """
+    cmd = [DOCKER_BIN, "run", "--rm", "-i"]
+    if runtime == SANDBOX_RUNTIME:
+        cmd.append(f"--runtime={SANDBOX_RUNTIME}")
+    cmd += [
         "--name",
         container_name,
         "--pull=never",
@@ -195,6 +246,7 @@ def _command(container_name: str) -> list[str]:
         "-I",
         "-",
     ]
+    return cmd
 
 
 def _unavailable(message: str, exit_code: int = 127) -> dict[str, object]:
@@ -224,19 +276,24 @@ async def _run_python_container(code: str) -> dict[str, object]:
             "Python sandbox unavailable: the docker CLI is not installed in the AiCalls image."
         )
 
-    if not await _runsc_available():
-        return _unavailable(
-            "Python sandbox unavailable: the 'runsc' (gVisor) OCI runtime is not "
-            "registered on the Docker daemon. Refusing to fall back to runc.",
-            exit_code=126,
-        )
+    runtime, refusal = _resolve_runtime(await _runsc_available())
+    if refusal:
+        return _unavailable(refusal, exit_code=126)
 
     container_name = f"aicalls-python-{uuid.uuid4().hex[:12]}"
+    if runtime == DEV_RUNTIME:
+        _log.warning(
+            "[PythonSandbox] DEV FALLBACK ACTIVE: runsc is not registered; running "
+            "container %s with Docker's default runc runtime. All other hardening "
+            "flags are still enforced. Never enable %s in production.",
+            container_name,
+            DEV_ALLOW_RUNC_ENV,
+        )
     payload = code if code.endswith("\n") else code + "\n"
 
     try:
         proc = await asyncio.create_subprocess_exec(
-            *_command(container_name),
+            *_command(container_name, runtime),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -308,8 +365,9 @@ async def _run_python_container(code: str) -> dict[str, object]:
         )
 
     lowered = stderr.lower()
-    if "unknown runtime" in lowered or (
-        SANDBOX_RUNTIME in lowered and "not found" in lowered
+    if runtime == SANDBOX_RUNTIME and (
+        "unknown runtime" in lowered
+        or (SANDBOX_RUNTIME in lowered and "not found" in lowered)
     ):
         stderr = (
             "Python sandbox unavailable: the 'runsc' (gVisor) OCI runtime is not "
