@@ -169,8 +169,9 @@ APP_ENV=production
 # SANDBOX_DEV_ALLOW_RUNC must be unset (or 0)
 ```
 
-Host development with `runsc` installed: no fallback variable is needed; the
-gate selects `runsc` regardless.
+Use one block per environment. `ENV` is an alias for `APP_ENV`; setting either
+to `production` is enough. Host development with `runsc` installed needs no
+fallback variable - the gate selects `runsc` regardless.
 
 > `SANDBOX_DEV_ALLOW_RUNC` is read at call time. Changing `.env` requires
 > restarting the AiCalls process (the app loads `.env` at startup).
