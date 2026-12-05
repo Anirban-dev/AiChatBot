@@ -25,9 +25,19 @@ router.use(authMiddleware) // authenticated users only
 /** GET /api/config-status — is at least one AI provider enabled? */
 router.get('/', async (_req: AuthRequest, res: Response) => {
   try {
-    const enabledCount = await AiProvider.countDocuments({ enabled: true })
+    const enabledProviders = await AiProvider.find({ enabled: true }).select('tier model').lean()
+    const configuredTiers = [...new Set(
+      enabledProviders
+        .filter((provider) => provider.model?.trim())
+        .map((provider) => provider.tier)
+    )]
     const providerCount = await AiProvider.estimatedDocumentCount()
-    res.json({ configured: enabledCount > 0, enabledCount, providerCount })
+    res.json({
+      configured: configuredTiers.length > 0,
+      configuredTiers,
+      enabledCount: enabledProviders.length,
+      providerCount,
+    })
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to determine config status' })
   }

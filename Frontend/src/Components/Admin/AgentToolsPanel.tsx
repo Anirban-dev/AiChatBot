@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Terminal, Activity, Search, Trash2, ShieldAlert, User } from 'lucide-react'
 import type { ToolCallLog, ToolMetric } from '../../API/Admin/AdminLlm'
+import { Select } from '../Select'
 
 interface AgentToolsPanelProps {
   loading: boolean
@@ -141,16 +142,18 @@ export const AgentToolsPanel = ({
             </div>
 
             {/* Status filter */}
-            <select
+            <Select
               value={statusFilter}
-              onChange={e => onStatusFilterChange(e.target.value as any)}
-              className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/10 cursor-pointer"
-            >
-              <option value="">All Statuses</option>
-              <option value="running">Running</option>
-              <option value="completed">Completed</option>
-              <option value="failed">Failed</option>
-            </select>
+              onChange={onStatusFilterChange}
+              ariaLabel="Filter tool calls by status"
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'running', label: 'Running' },
+                { value: 'completed', label: 'Completed' },
+                { value: 'failed', label: 'Failed' },
+              ]}
+              className="inline-flex items-center justify-between gap-2 px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/10 cursor-pointer"
+            />
 
             {/* Clear All button */}
             {logs.length > 0 && (

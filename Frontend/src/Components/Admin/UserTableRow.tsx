@@ -1,7 +1,7 @@
 // src/components/Admin/UserTableRow.tsx
-import { useState, useRef, useEffect } from 'react'
-import { Trash2, ChevronDown } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { UsageBar } from './UsageBar'
+import { Select } from '../Select'
 import type { AdminUser } from '../../API/Admin/AdminUsers'
 import { updateUserTier } from '../../API/Admin/AdminUsers'
 
@@ -24,21 +24,7 @@ const getTierBadgeStyle = (tier: string) => {
 }
 
 export const UserTableRow = ({ user, availableTiers = ['free'], actionId, onRoleChange, onOpenLimits, onDelete, showToast, onRefresh }: RowProps) => {
-  const [tierMenuOpen, setTierMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const clickAway = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setTierMenuOpen(false)
-      }
-    }
-    if (tierMenuOpen) document.addEventListener('mousedown', clickAway)
-    return () => document.removeEventListener('mousedown', clickAway)
-  }, [tierMenuOpen])
-
   const selectTier = async (targetTier: string) => {
-    setTierMenuOpen(false)
     if (targetTier === user.tier) return
     try {
       await updateUserTier(user.id, targetTier)
@@ -67,19 +53,21 @@ export const UserTableRow = ({ user, availableTiers = ['free'], actionId, onRole
       {/* Role Assignment Column */}
       <td className="px-5 py-4">
         <div className="flex items-center gap-1.5">
-          <select
+          <Select
             value={user.role}
-            disabled={actionId !== null}
+            ariaLabel={`Change role for ${user.name}`}
+            options={[
+              { value: 'user', label: 'User' },
+              { value: 'admin', label: 'Admin' },
+            ]}
             onChange={() => onRoleChange(user.id, user.role)}
+            disabled={actionId !== null}
             className={`text-xs font-bold uppercase px-2.5 py-1 rounded-lg border bg-transparent focus:outline-none transition cursor-pointer disabled:opacity-50 ${
               user.role === 'admin'
                 ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400'
                 : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
             }`}
-          >
-            <option value="user" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">User</option>
-            <option value="admin" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">Admin</option>
-          </select>
+          />
           {user.googleAuth && (
             <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 text-[9px] font-bold text-blue-500 dark:text-blue-400 uppercase">G</span>
           )}
@@ -88,31 +76,14 @@ export const UserTableRow = ({ user, availableTiers = ['free'], actionId, onRole
 
       {/* Active Tier Dropdown Trigger Column */}
       <td className="px-5 py-4">
-        <div className="absolute inline-block" ref={menuRef}>
-          <button
-            onClick={() => setTierMenuOpen(!tierMenuOpen)}
-            className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg border inline-flex items-center gap-1 hover:brightness-95 dark:hover:brightness-110 transition cursor-pointer ${getTierBadgeStyle(user.tier)}`}
-          >
-            {user.tier}
-            <ChevronDown size={11} className={`transition-transform duration-200 ${tierMenuOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          {tierMenuOpen && (
-            <div className="absolute left-0 mt-1.5 w-32 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 shadow-xl z-30 animate-in fade-in slide-in-from-top-1">
-              {availableTiers.map(t => (
-                <button
-                  key={t}
-                  onClick={() => selectTier(t)}
-                  className={`w-full text-left px-2.5 py-1.5 text-xs font-bold uppercase rounded-lg transition cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 ${
-                    user.tier === t ? 'text-indigo-500 dark:text-indigo-400 bg-indigo-50/40 dark:bg-indigo-500/5' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <Select
+          value={user.tier}
+          ariaLabel={`Change tier for ${user.name}`}
+          options={availableTiers.map(tier => ({ value: tier, label: tier }))}
+          onChange={selectTier}
+          renderValue={option => option?.value ?? user.tier}
+          className={`inline-flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg border hover:brightness-95 dark:hover:brightness-110 transition cursor-pointer ${getTierBadgeStyle(user.tier)}`}
+        />
       </td>
 
       {/* Interactive Consumption / Modal Trigger Column */}

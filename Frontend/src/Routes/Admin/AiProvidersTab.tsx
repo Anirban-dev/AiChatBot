@@ -17,6 +17,7 @@ import {
   type AiProviderInput,
 } from '../../API/Admin/AdminAiProviders'
 import { ConfirmDialog } from '../../Components/ConfirmDialog'
+import { Select } from '../../Components/Select'
 
 interface Props {
   onExpired: () => void
@@ -58,7 +59,7 @@ const DEFAULT_PRESET_URLS: Record<string, string> = {
 }
 
 const TIER_META: Record<AiTierKey, { label: string; desc: string; icon: string; color: string }> = {
-  small:      { label: 'Chat — Small',        desc: 'Fast conversational replies (no tools)', icon: '✦', color: 'text-emerald-500' },
+  small:      { label: 'Chat — Small',        desc: 'Fast conversational replies (math tool only)', icon: '✦', color: 'text-emerald-500' },
   large:      { label: 'Tools — Large',       desc: 'Agentic mode with tool calling',        icon: '⚡', color: 'text-blue-500' },
   thinking:   { label: 'Reason — Thinking',   desc: 'Deep reasoning with native thinking',   icon: '🧠', color: 'text-amber-500' },
   critiq:     { label: 'Critiq — Review',     desc: 'Multi-agent orchestrator + workers',    icon: '🧐', color: 'text-violet-500' },
@@ -680,17 +681,16 @@ export const AiProvidersTab = ({ onExpired }: Props) => {
               {/* Tier selector */}
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Target Tier / Mode *</label>
-                <select
+                <Select
                   value={form.tier}
-                  onChange={e => setForm({ ...form, tier: e.target.value as AiTierKey })}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                >
-{tiers.length ? tiers.map(t => (
-                    <option key={t.key} value={t.key}>{TIER_META[t.key]?.label ?? t.label}{t.type === 'mode' ? ' (Chat Mode)' : ''}</option>
-                  )) : (Object.keys(TIER_META) as AiTierKey[]).map(k => (
-                    <option key={k} value={k}>{TIER_META[k].label}</option>
-                  ))}
-                </select>
+                  onChange={tier => setForm({ ...form, tier })}
+                  ariaLabel="Select target tier"
+                  options={tiers.length ? tiers.map(t => ({
+                    value: t.key,
+                    label: `${TIER_META[t.key]?.label ?? t.label}${t.type === 'mode' ? ' (Chat Mode)' : ''}`,
+                  })) : (Object.keys(TIER_META) as AiTierKey[]).map(key => ({ value: key, label: TIER_META[key].label }))}
+                  className="inline-flex w-full items-center justify-between gap-2 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
               </div>
 
               {/* Embeddings model guidance */}
@@ -709,15 +709,13 @@ export const AiProvidersTab = ({ onExpired }: Props) => {
               {/* Provider preset */}
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Provider Format</label>
-                <select
+                <Select
                   value={form.provider}
-                  onChange={e => handleProviderChange(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                >
-                  {PROVIDER_PRESETS.map(p => (
-                    <option key={p.value} value={p.value}>{p.value}</option>
-                  ))}
-                </select>
+                  onChange={handleProviderChange}
+                  ariaLabel="Select provider format"
+                  options={PROVIDER_PRESETS.map(preset => ({ value: preset.value, label: preset.value }))}
+                  className="inline-flex w-full items-center justify-between gap-2 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
                 <p className="text-[10px] text-slate-400 mt-1">
                   Select the provider used to prefix the model name. Pick “custom” and type the full litellm model string to override.
                 </p>

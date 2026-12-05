@@ -30,6 +30,7 @@ export interface Message {
   threadHeadId?: string | null
   threadReplyCount?: number
   failed?: boolean
+  stopped?: boolean
 }
 
 interface ChatState {

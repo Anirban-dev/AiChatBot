@@ -1,0 +1,26 @@
+# Scrape configuration for an external (outside-docker) Prometheus instance.
+# Merge these scrape_configs into your existing prometheus.yml.
+#
+# Notes:
+# - Use host.docker.internal:3001 / host.docker.internal:8005 when Prometheus
+#   runs in another Docker container (ensure extra_hosts: host.docker.internal:host-gateway).
+# - Use localhost:3001 / localhost:8005 if Prometheus runs directly on the host.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "chatai-backend"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:3001"]
+        labels:
+          service: "backend"
+
+  - job_name: "chatai-aicalls"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8005"]
+        labels:
+          service: "aicalls"

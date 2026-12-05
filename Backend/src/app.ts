@@ -9,6 +9,7 @@ import adminRoutes from './routes/admin/index'
 import userRoutes from './routes/user'
 import configStatusRoutes from './routes/config'
 import { requestLogger } from './middleware/requestLogger'
+import { metricsMiddleware, metricsHandler } from './middleware/metrics'
 import { globalIpLimiter } from './utils/ratelimitHelper'
 
 const app = express()
@@ -19,6 +20,8 @@ app.set('trust proxy', 1)
 app.use(cors())
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ limit: '20mb', extended: true }));
+app.get('/metrics', metricsHandler) // Prometheus scrape endpoint (before rate limiter)
+app.use(metricsMiddleware)
 app.use(requestLogger) // Global request logger middleware
 app.use(globalIpLimiter) // Global per-IP flood gate — rate limits every request
 

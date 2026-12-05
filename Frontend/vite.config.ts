@@ -14,8 +14,10 @@ export default defineConfig({
   },
   envDir: '../',
   server: {
+    host: true,
+    port: 5173,
     allowedHosts: [
-      '.trycloudflare.com' 
+      '.apcorp.binaryabyss.com'
     ],
     proxy: {
       '/api': {

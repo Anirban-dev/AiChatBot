@@ -239,9 +239,10 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
       threadHeadId: threadRootId ? computedThreadHeadId : null,
     })
 
-    res.setHeader('Content-Type', 'text/event-stream')
-    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
     res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
     if (res.flushHeaders) res.flushHeaders()
 
     res.write(`event: userMessage\ndata: ${JSON.stringify(userMessage)}\n\n`)
@@ -353,7 +354,6 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
 
     let fullContent      = ''
     let reasoningContent = ''
-    let buffer           = ''
     let activeToolCalls: Record<string, unknown>[] = []
     let hasSeenActivity  = false
     let isAborted        = false
@@ -491,19 +491,34 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
       }
 
       const { done, value } = await reader.read()
-      if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
-      const parts = buffer.split('\n\n')
-      buffer = parts.pop() ?? ''
-
-      for (const part of parts) {
-        if (!part.trim()) continue
-        parser.feed(part)
+      if (done) {
+        const tail = decoder.decode()
+        if (tail) parser.feed(tail)
+        parser.feed('\n\n')
+        break
       }
+
+      const chunkText = decoder.decode(value, { stream: true })
+      if (chunkText) parser.feed(chunkText)
     }
 
     if (isAborted || res.destroyed) {
+      const hasPartial = !!(fullContent.trim() || reasoningContent.trim() || activeToolCalls.length > 0)
+      if (hasPartial) {
+        const partialContent = fullContent.trim()
+          || (activeToolCalls.length > 0 ? '[Executed Tool Action]' : '')
+        await Message.create({
+          chatId: req.params.chatId,
+          role: 'assistant',
+          content: partialContent,
+          reasoning: reasoningContent || undefined,
+          stopped: true,
+          toolCalls: activeToolCalls,
+          parentId: String(userMessage._id),
+          threadRootId: threadRootId || null,
+          threadHeadId: threadRootId ? computedThreadHeadId : null,
+        }).catch(err => console.error('[Stop] Failed to persist partial message:', err))
+      }
       isFinished = true
       return res.end()
     }
@@ -537,9 +552,22 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
       return res.end()
     }
 
-    // If there's no real content AND no tool calls, the stream was interrupted
-    // (e.g. network drop). Don't persist garbage — just return silently.
+    // If there's no real content AND no tool calls, preserve reasoning if any was
+    // generated (e.g. stopped via /stop before req close); otherwise return silently.
     if ((!fullContent || !fullContent.trim()) && activeToolCalls.length === 0) {
+      if (reasoningContent.trim()) {
+        await Message.create({
+          chatId: req.params.chatId,
+          role: 'assistant',
+          content: '',
+          reasoning: reasoningContent,
+          stopped: true,
+          toolCalls: activeToolCalls,
+          parentId: String(userMessage._id),
+          threadRootId: threadRootId || null,
+          threadHeadId: threadRootId ? computedThreadHeadId : null,
+        }).catch(err => console.error('[Stop] Failed to persist reasoning-only message:', err))
+      }
       isFinished = true
       return res.end()
     }

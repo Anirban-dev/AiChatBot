@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { X, Gauge, Check, RefreshCw, RotateCcw, Cpu, UploadCloud } from 'lucide-react'
 import { UsageBar } from './UsageBar'
+import { Select } from '../Select'
 import type { AdminUser, UpdateUserLimitsPayload, WindowPeriod } from '../../API/Admin/AdminUsers'
 import { updateUserLimits, getUserLimits } from '../../API/Admin/AdminUsers'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -293,18 +294,16 @@ export const LimitsModal = ({ user, onClose, onSaved, showToast }: LimitsModalPr
                           <label className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                             Window Period
                           </label>
-                          <select
+                          <Select
                             value={modelInputs[m.key].period}
-                            onChange={e => setModelInputs({
+                            onChange={period => setModelInputs({
                               ...modelInputs,
-                              [m.key]: { ...modelInputs[m.key], period: e.target.value as WindowPeriod }
+                              [m.key]: { ...modelInputs[m.key], period }
                             })}
-                            className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none"
-                          >
-                            {PERIOD_OPTIONS.map(p => (
-                              <option key={p.value} value={p.value}>{p.label}</option>
-                            ))}
-                          </select>
+                            ariaLabel="Model quota window period"
+                            options={PERIOD_OPTIONS.map(period => ({ value: period.value, label: period.label }))}
+                            className="inline-flex w-full items-center justify-between gap-2 px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none"
+                          />
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
@@ -388,18 +387,16 @@ export const LimitsModal = ({ user, onClose, onSaved, showToast }: LimitsModalPr
                           <label className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                             Window Period
                           </label>
-                          <select
+                          <Select
                             value={uploadInputs[cat.key].period}
-                            onChange={e => setUploadInputs({
+                            onChange={period => setUploadInputs({
                               ...uploadInputs,
-                              [cat.key]: { ...uploadInputs[cat.key], period: e.target.value as WindowPeriod }
+                              [cat.key]: { ...uploadInputs[cat.key], period }
                             })}
-                            className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none"
-                          >
-                            {PERIOD_OPTIONS.map(p => (
-                              <option key={p.value} value={p.value}>{p.label}</option>
-                            ))}
-                          </select>
+                            ariaLabel="Upload quota window period"
+                            options={PERIOD_OPTIONS.map(period => ({ value: period.value, label: period.label }))}
+                            className="inline-flex w-full items-center justify-between gap-2 px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none"
+                          />
                         </div>
                         <div>
                           <label className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-1">

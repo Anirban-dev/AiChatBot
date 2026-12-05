@@ -1,5 +1,14 @@
 name: chatai
 
+# Self-contained dev stack: `docker compose up -d --build`.
+#
+# On a shared/production host you can instead delete the redis / qdrant /
+# searxng / mongodb services below and point REDIS_URL, QDRANT_URL,
+# SEARXNG_URL and MONGO_URI at the shared instances.
+#
+# SearXNG can route its engine traffic through Webshare rotating proxies
+# (new exit IP per request). See the commented block in config/searxng/settings.yml.
+
 services:
   frontend:
     build:
@@ -10,7 +19,7 @@ services:
         - VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
     ports:
       - "5173:80"
-    restart: on-failure
+    restart: unless-stopped
     depends_on:
       - backend
     networks:
@@ -33,7 +42,10 @@ services:
       - EMAIL_PASS=${EMAIL_PASS}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-    restart: on-failure
+      - PROMETHEUS_METRICS_ENABLED=${PROMETHEUS_METRICS_ENABLED:-true}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
     depends_on:
       mongodb:
         condition: service_healthy
@@ -55,55 +67,90 @@ services:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
       - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
-      - QDRANT_API_KEY=${QDRANT_API_KEY}
+      - QDRANT_API_KEY=${QDRANT_API_KEY:-}
       - QDRANT_COLLECTION_PREFIX=${QDRANT_COLLECTION_PREFIX:-chat}
       - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
       - CRAWL4AI_URL=${CRAWL4AI_URL:-http://crawl4ai:11235}
       - CRAWL4AI_API_TOKEN=${CRAWL4AI_API_TOKEN:-your_custom_secret_password}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
-    restart: on-failure
+      - PROMETHEUS_METRICS_ENABLED=${PROMETHEUS_METRICS_ENABLED:-true}
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
+      - LANGFUSE_HOST=${LANGFUSE_HOST:-http://host.docker.internal:3000}
+      # Hardened `run_python` tool (see AiCalls/services/python_sandbox.py).
+      - PYTHON_SANDBOX_IMAGE=${PYTHON_SANDBOX_IMAGE:-aicalls-sandbox:latest}
+      - PYTHON_SANDBOX_TIMEOUT=${PYTHON_SANDBOX_TIMEOUT:-10}
+      - PYTHON_SANDBOX_MAX_OUTPUT=${PYTHON_SANDBOX_MAX_OUTPUT:-4000}
+      - PYTHON_SANDBOX_MAX_CONCURRENCY=${PYTHON_SANDBOX_MAX_CONCURRENCY:-2}
+      - PYTHON_SANDBOX_MAX_CODE=${PYTHON_SANDBOX_MAX_CODE:-20000}
+      - PYTHON_SANDBOX_QUEUE_TIMEOUT=${PYTHON_SANDBOX_QUEUE_TIMEOUT:-2}
+    # Required so AiCalls can launch ephemeral sandbox containers on the host
+    # daemon. Build the image first:
+    #   docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
+    # WARNING: the Docker socket is root-equivalent host access. Keep this
+    # service trusted and never publish it directly to the internet.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
     depends_on:
-      - redis
-      - qdrant
-      - crawl4ai
-      - searxng
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      crawl4ai:
+        condition: service_started
+      searxng:
+        condition: service_healthy
     networks:
       - backend_net
 
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.12.4-e734a72f5
     ports:
-      - "8888:8080"
+      - "127.0.0.1:8888:8080"
     environment:
+      - SEARXNG_BASE_URL=${SEARXNG_BASE_URL:-http://localhost:8888/}
+      - SEARXNG_SECRET=${SEARXNG_SECRET:-change-me-to-a-random-string}
+      - SEARXNG_LIMITER=false
+      - SEARXNG_IMAGE_PROXY=false
       - SEARXNG_REDIS_URL=redis://redis:6379/0
-      - SEARXNG_SECRET=${SEARXNG_SECRET:-a_random_secret_key_change_me_12345}
-      - SEARXNG_BASE_URL=http://searxng:8888/
     volumes:
-      - ./searxng:/etc/searxng:rw
+      - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
     depends_on:
       redis:
         condition: service_healthy
-    restart: on-failure
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     networks:
       - backend_net
 
   crawl4ai:
-    image: unclecode/crawl4ai:latest
+    image: unclecode/crawl4ai:0.9.6
     ports:
-      - "11235:11235"
+      - "127.0.0.1:11235:11235"
     environment:
       - CRAWL4AI_API_TOKEN=${CRAWL4AI_API_TOKEN:-your_custom_secret_password}
       - CRAWL4AI_EGRESS_NO_PROXY=true
     shm_size: '1gb'
-    restart: on-failure
+    restart: unless-stopped
     networks:
       - backend_net
 
   redis:
-    image: redis:7-alpine
-    restart: on-failure
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: ["redis-server", "--ignore-warnings", "ARM64-COW-BUG"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -114,22 +161,29 @@ services:
       - backend_net
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.20.3
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
-    restart: on-failure
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks:
       - backend_net
 
   mongodb:
-    image: mongo:7.0
+    image: mongo:7.0.48
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongodb_data:/data/db
-    restart: on-failure
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
       interval: 10s

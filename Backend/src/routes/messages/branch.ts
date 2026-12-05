@@ -226,18 +226,22 @@ router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: stri
       }
     }
 
-    if (!isAborted && !res.destroyed && fullContent.trim()) {
+    if (fullContent.trim() || reasoningContent.trim()) {
+      const wasStopped = Boolean(isAborted || res.destroyed)
       const assistantMsg = await Message.create({
         chatId,
         role: 'assistant',
         content: fullContent.trim(),
         reasoning: reasoningContent || undefined,
+        stopped: wasStopped,
         parentId: String(newUserMessage._id),
         threadRootId: threadRootId,
         threadHeadId: threadHeadId,
       })
       isFinished = true
-      res.write(`event: done\ndata: ${JSON.stringify(assistantMsg)}\n\n`)
+      if (!wasStopped) {
+        res.write(`event: done\ndata: ${JSON.stringify(assistantMsg)}\n\n`)
+      }
     }
 
     res.end()

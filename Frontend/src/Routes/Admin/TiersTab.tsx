@@ -23,6 +23,7 @@ import {
   type WindowPeriod,
 } from '../../API/Admin/AdminTiers'
 import { ConfirmDialog } from '../../Components/ConfirmDialog'
+import { Select } from '../../Components/Select'
 
 interface Props {
   onExpired: () => void
@@ -434,26 +435,24 @@ export const TiersTab = ({ onExpired }: Props) => {
                           <span className={`w-2 h-2 rounded-full ${m.color}`} />
                           {m.name}
                         </div>
-                        <select
+                        <Select
                           value={formData.models[m.key].period || 'hourly'}
-                          onChange={e =>
+                          onChange={period =>
                             setFormData({
                               ...formData,
                               models: {
                                 ...formData.models,
                                 [m.key]: {
                                   ...formData.models[m.key],
-                                  period: e.target.value as WindowPeriod,
+                                  period,
                                 },
                               },
                             })
                           }
-                          className="text-[10px] font-bold px-2 py-1 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 focus:outline-none"
-                        >
-                          {PERIOD_OPTIONS.map(p => (
-                            <option key={p.value} value={p.value}>{p.label}</option>
-                          ))}
-                        </select>
+                          ariaLabel={`${m.name} quota window period`}
+                          options={PERIOD_OPTIONS.map(period => ({ value: period.value, label: period.label }))}
+                          className="inline-flex items-center justify-between gap-2 text-[10px] font-bold px-2 py-1 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 focus:outline-none"
+                        />
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -530,26 +529,24 @@ export const TiersTab = ({ onExpired }: Props) => {
                         <label className="text-[9px] font-bold text-slate-400 uppercase block mb-1">
                           Window Period
                         </label>
-                        <select
+                        <Select
                           value={formData.uploads[u.key].period || (u.key === 'video' ? 'daily' : 'hourly')}
-                          onChange={e =>
+                          onChange={period =>
                             setFormData({
                               ...formData,
                               uploads: {
                                 ...formData.uploads,
                                 [u.key]: {
                                   ...formData.uploads[u.key],
-                                  period: e.target.value as WindowPeriod,
+                                  period,
                                 },
                               },
                             })
                           }
-                          className="w-full text-xs font-bold px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none mb-2"
-                        >
-                          {PERIOD_OPTIONS.map(p => (
-                            <option key={p.value} value={p.value}>{p.label}</option>
-                          ))}
-                        </select>
+                          ariaLabel={`${u.name} upload window period`}
+                          options={PERIOD_OPTIONS.map(period => ({ value: period.value, label: period.label }))}
+                          className="inline-flex w-full items-center justify-between gap-2 text-xs font-bold px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none mb-2"
+                        />
                       </div>
                       <div>
                         <label className="text-[9px] font-bold text-slate-400 uppercase block mb-1">

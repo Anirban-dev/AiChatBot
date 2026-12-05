@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { CheckCircle2, XCircle, RefreshCw, SlidersHorizontal, Eye, Trash2, ShieldAlert, User } from 'lucide-react'
 import type { LLMEvent } from '../../API/Admin/AdminLlm'
 import { ErrorDetailsModal } from './ErrorDetails'
+import { Select } from '../Select'
 
 interface EventsLogTableProps {
   loading: boolean
@@ -149,16 +150,14 @@ export const EventsLogTable = ({
             { value: tierFilter,  onChange: onTierChange,  options: [['', 'All Tiers'],  ['tool', 'TOOL'], ...allTiers.filter(t => t && t !== 'tool').map(t => [t, t.toUpperCase()])] },
             { value: hoursFilter, onChange: onHoursChange, options: [['1', 'Last 1h'], ['6', 'Last 6h'], ['24', 'Last 24h'], ['168', 'Last 7d']] },
           ].map((f, idx) => (
-            <select
+            <Select
               key={idx}
               value={f.value}
-              onChange={e => f.onChange(e.target.value)}
-              className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/10 transition cursor-pointer"
-            >
-              {f.options.map(([val, label]) => (
-                <option key={val} value={val}>{label}</option>
-              ))}
-            </select>
+              onChange={f.onChange}
+              ariaLabel={`Filter events by ${idx === 0 ? 'type' : idx === 1 ? 'tier' : 'time range'}`}
+              options={f.options.map(([value, label]) => ({ value, label }))}
+              className="inline-flex items-center justify-between gap-2 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/10 transition cursor-pointer"
+            />
           ))}
 
           {/* Clear button */}

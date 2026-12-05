@@ -22,6 +22,7 @@ export interface MessageDocument extends Document {
   role: 'user' | 'assistant'
   content: string
   reasoning?: string
+  stopped?: boolean
   fileInfo?: FileMetadata
   file?: string
   toolCalls?: ToolCall[]
@@ -46,10 +47,14 @@ const MessageSchema = new Schema<MessageDocument>(
     },
     content: {
       type: String,
-      required: true,
+      default: '',
     },
     reasoning: {
       type: String,
+    },
+    stopped: {
+      type: Boolean,
+      default: false,
     },
     fileInfo: {
       name: { type: String },

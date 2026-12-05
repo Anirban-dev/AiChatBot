@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Search, Filter, ChevronLeft, ChevronRight, CheckCircle2, XCircle, RefreshCw, ChevronDown, ChevronUp, Trash2, AlertTriangle, User } from 'lucide-react'
 import { getAdminLogs, deleteActivityLog, clearAllActivityLogs } from '../../API/Admin/AdminLogs'
 import type { ActivityLog } from '../../API/Admin/AdminLogs'
+import { Select } from '../../Components/Select'
 import React from 'react'
 
 interface Props {
@@ -136,17 +137,17 @@ const LogsTab = ({ onExpired }: Props) => {
 
         {/* Action Filter */}
         <div className="relative">
-          <Filter className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none" size={13} />
-          <select
+          <Select
             value={actionFilter}
-            onChange={(e) => { setActionFilter(e.target.value); setPage(1) }}
-            className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/40 focus:border-indigo-500 transition appearance-none cursor-pointer"
-          >
-            <option value="">All Actions</option>
-            {standardActions.map(act => (
-              <option key={act} value={act}>{act}</option>
-            ))}
-          </select>
+            onChange={value => { setActionFilter(value); setPage(1) }}
+            ariaLabel="Filter activity logs by action"
+            leadingIcon={<Filter size={13} className="shrink-0 text-slate-400 dark:text-slate-500" />}
+            options={[
+              { value: '', label: 'All Actions' },
+              ...standardActions.map(action => ({ value: action, label: action })),
+            ]}
+            className="inline-flex w-full items-center justify-between gap-2 px-3 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/40 focus:border-indigo-500 transition cursor-pointer"
+          />
         </div>
 
         {/* User ID filter */}
@@ -163,15 +164,17 @@ const LogsTab = ({ onExpired }: Props) => {
 
         {/* Status Filter */}
         <div className="flex gap-2">
-          <select
+          <Select
             value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-            className="flex-1 px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/40 focus:border-indigo-500 transition appearance-none cursor-pointer"
-          >
-            <option value="">All Status</option>
-            <option value="success">Success</option>
-            <option value="failed">Failed</option>
-          </select>
+            onChange={value => { setStatusFilter(value); setPage(1) }}
+            ariaLabel="Filter activity logs by status"
+            options={[
+              { value: '', label: 'All Status' },
+              { value: 'success', label: 'Success' },
+              { value: 'failed', label: 'Failed' },
+            ]}
+            className="inline-flex flex-1 items-center justify-between gap-2 px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/40 focus:border-indigo-500 transition cursor-pointer"
+          />
           <button
             onClick={() => fetchLogs()}
             disabled={loading}
