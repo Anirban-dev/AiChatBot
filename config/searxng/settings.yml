@@ -1,0 +1,21 @@
+use_default_settings: true
+
+server:
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+search:
+  formats:
+    - html
+    - json
+
+# Optional: route every engine request through Webshare rotating proxies.
+# The "-rotate" username form gives a new exit IP per request; multiple
+# endpoints are round-robined. Uncomment and paste your endpoint(s):
+#
+# outgoing:
+#   retries: 2
+#   proxies:
+#     all://:
+#       - http://USER-rotate:PASS@p.webshare.io:80/

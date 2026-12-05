@@ -86,6 +86,24 @@ npm run test:sandbox
 SANDBOX_DEV_ALLOW_RUNC=1 npm run test:sandbox
 ```
 
+The sandbox image is **not** built automatically. Build it once per Docker
+daemon with `npm run build:sandbox` (or `scripts/build-sandbox.sh`); Compose
+builds only the AiCalls app image.
+
+For the sandbox in the dev workspace, start the dependency containers with the
+dev compose file and put the gate in `.env`:
+
+```bash
+docker compose -f docker-compose.dev.yaml up -d
+# .env: APP_ENV=development and SANDBOX_DEV_ALLOW_RUNC=1
+npm run build:sandbox
+npm run dev
+```
+
+`docker-compose.dev.yaml` runs only Redis, Qdrant, MongoDB, SearXNG and
+Crawl4AI; it does not build or start the app. Never set the fallback in
+production. See [`docs/SANDBOX.md`](docs/SANDBOX.md).
+
 ## Run locally
 
 ```bash

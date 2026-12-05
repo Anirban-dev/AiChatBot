@@ -2,7 +2,8 @@
 
 The `run_python` tool executes LLM-supplied Python in a throwaway Docker
 container. This document covers the runtime architecture, the security model,
-the three-lock development fallback, testing, and troubleshooting.
+the three-lock development fallback, the build/test scripts, the dev dependency Compose
+file, testing, and troubleshooting.
 
 > Default posture: **fail closed**. If the Docker daemon does not advertise the
 > gVisor (`runsc`) runtime, the sandbox returns exit code `126` with the message
@@ -58,14 +59,15 @@ sandbox container (aicalls-sandbox:latest)
 
 ```bash
 # host daemon (production)
-docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
+npm run build:sandbox
 
 # workspace DinD (from the host shell)
 docker exec -u 1002 workspace bash -lc \
-  'cd /workspace/Codes/Projects/AiChatBot && docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls'
+  'cd /workspace/Codes/Projects/AiChatBot && npm run build:sandbox'
 ```
 
-Inside `dev@workspace`, run the `docker build` line directly.
+Inside `dev@workspace`, run `npm run build:sandbox` directly. Both forms
+wrap `docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls`.
 
 ## 2. Execution flow
 
@@ -173,11 +175,115 @@ gate selects `runsc` regardless.
 > `SANDBOX_DEV_ALLOW_RUNC` is read at call time. Changing `.env` requires
 > restarting the AiCalls process (the app loads `.env` at startup).
 
-## 6. Developer testing guide
+## 6. Scripts, images, and the dev compose file
+
+### 6.1 Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run build:sandbox` | Builds `aicalls-sandbox:latest` from `AiCalls/Dockerfile.sandbox` on the **current** Docker daemon. |
+| `./scripts/build-sandbox.sh` | Same build as a shell wrapper. Resolves the repo root itself and honours `PYTHON_SANDBOX_IMAGE`. |
+| `npm run test:sandbox` | Runs the smoke test through `uv`: `uv run --no-sync --project AiCalls python scripts/test_sandbox.py`. |
+| `python scripts/test_sandbox.py` | Same smoke test without `uv` (or `AiCalls/.venv/bin/python scripts/test_sandbox.py`). |
+
+The smoke test runs three cases and exits non-zero if any fails:
+
+| Case | Expected result |
+|---|---|
+| `math` | exit `0`, stdout contains the exact large-number result |
+| `network` | non-zero exit (no DNS / no egress) |
+| `timeout` | `timed_out: true`, exit `124` after the wall clock |
+
+Nothing in the application imports these scripts; they are operator tooling.
+
+### 6.2 Image lifecycle - never built automatically
+
+The sandbox image is **not** built on first use. `services/python_sandbox.py`
+always runs `docker run ... --pull=never` and never calls `docker build`.
+
+Consequences:
+
+- The daemon the app talks to must already contain `aicalls-sandbox:latest`.
+- If the image is missing, `run_python` returns a normal tool result (it does not
+  crash): `Sandbox image 'aicalls-sandbox:latest' is not available locally ...`.
+- `docker compose up` builds the **AiCalls app** image only; the sandbox image is
+  separate by design.
+- Each daemon has its own image store. Building on the host does not populate the
+  workspace DinD, and vice versa. Build once on whichever daemon AiCalls uses.
+
+Rebuild only when `AiCalls/Dockerfile.sandbox` changes:
+
+```bash
+npm run build:sandbox
+# equivalent:
+docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
+```
+
+### 6.3 Dev dependency compose (`docker-compose.dev.yaml`)
+
+`docker-compose.dev.yaml` is a standalone stack for the **supporting services
+only** - Redis, Qdrant, MongoDB, SearXNG and Crawl4AI. It has no `build:`
+sections and does not start the frontend, backend or AiCalls; run those locally
+with `npm run dev` / `uv run main.py`.
+
+```bash
+# Start the dependencies.
+docker compose -f docker-compose.dev.yaml up -d
+
+# Check them.
+docker compose -f docker-compose.dev.yaml ps
+
+# Stop them (data stays in the named volumes).
+docker compose -f docker-compose.dev.yaml down
+```
+
+The services bind to `127.0.0.1` only. When the apps run on the host, point
+`.env` at those ports:
+
+```dotenv
+REDIS_URL=redis://localhost:6379
+QDRANT_URL=http://localhost:6333
+SEARXNG_URL=http://localhost:8888
+CRAWL4AI_URL=http://localhost:11235
+MONGO_URI=mongodb://localhost:27017/AiAssistant
+```
+
+When the apps run inside Compose instead, use the service names (`redis`,
+`qdrant`, `searxng`, `crawl4ai`, `mongodb`) as in the base
+`docker-compose.yaml`.
+
+The dev compose file does **not** enable the sandbox fallback. That is an
+application setting, so put it in `.env` (loaded by both local and container
+runs):
+
+```dotenv
+APP_ENV=development
+SANDBOX_DEV_ALLOW_RUNC=1
+```
+
+How the three locks are satisfied:
+
+| Lock | Source |
+|---|---|
+| 1 - gVisor wins if present | The workspace DinD has no `runsc`, so lock 1 does not trigger |
+| 2 - explicit opt-in | `SANDBOX_DEV_ALLOW_RUNC=1` in `.env` |
+| 3 - production block | `APP_ENV=development` in `.env` |
+
+Caveats:
+
+- Never deploy with `SANDBOX_DEV_ALLOW_RUNC=1` or `APP_ENV=development` in
+  production. Lock 3 still blocks the fallback when `APP_ENV`/`ENV` is
+  `production`, but the opt-in does not belong there.
+- On a host with `runsc`, do not set the opt-in; gVisor is selected
+  automatically.
+- The dev compose stack is for local dependencies only; it never builds the
+  AiCalls or sandbox images. Build those separately (section 6.2).
+
+## 7. Developer testing guide
 
 Run everything from the repository root (`AiChatBot/`).
 
-### 6.1 Unit tests (no Docker required)
+### 7.1 Unit tests (no Docker required)
 
 These exercise the gate and the command builder directly:
 
@@ -216,7 +322,7 @@ print("gate unit tests passed")
 PY
 ```
 
-### 6.2 End-to-end: fail-closed (no `runsc`, no opt-in)
+### 7.2 End-to-end: fail-closed (no `runsc`, no opt-in)
 
 ```bash
 env -u SANDBOX_DEV_ALLOW_RUNC -u APP_ENV -u ENV \
@@ -230,7 +336,7 @@ PY
 
 Expected: `exit_code: 126` and `Refusing to fall back to runc`.
 
-### 6.3 End-to-end: production lock
+### 7.3 End-to-end: production lock
 
 ```bash
 env -u ENV SANDBOX_DEV_ALLOW_RUNC=1 APP_ENV=production \
@@ -244,7 +350,7 @@ PY
 
 Expected: `exit_code: 126` and a `production` refusal.
 
-### 6.4 End-to-end: dev fallback (math, network, timeout)
+### 7.4 End-to-end: dev fallback (math, network, timeout)
 
 ```bash
 env -u APP_ENV -u ENV SANDBOX_DEV_ALLOW_RUNC=1 \
@@ -254,7 +360,7 @@ env -u APP_ENV -u ENV SANDBOX_DEV_ALLOW_RUNC=1 \
 Expected: `[PASS] math`, `[PASS] network`, `[PASS] timeout`, exit `0`, plus the
 `DEV FALLBACK ACTIVE` warning.
 
-### 6.5 Host verification (gVisor)
+### 7.5 Host verification (gVisor)
 
 With the host daemon:
 
@@ -269,7 +375,7 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 # Linux version 4.19.0-gvisor ...
 ```
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -282,7 +388,7 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 | `docker CLI is not installed` | `docker` not on PATH in the AiCalls image | Use the provided `AiCalls/Dockerfile` (installs the CLI). |
 | Leftover `aicalls-python-*` containers | Timeout/cancel cleanup failed | `docker ps -a --filter label=aicalls.sandbox=1`, then `docker rm -f <name>`. |
 
-## 8. Rollback
+## 9. Rollback
 
 - **Disable the dev fallback:** unset `SANDBOX_DEV_ALLOW_RUNC` and restart
   AiCalls. The sandbox returns to strict fail-closed.
@@ -295,7 +401,7 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 - **Host gVisor:** do not remove `runsc` from the host daemon; if you must,
   restore the `daemon.json` backup and restart Docker (see `/srv/README.md`).
 
-## 9. File map
+## 10. File map
 
 | Path | Role |
 |---|---|
@@ -304,4 +410,5 @@ docker run --rm --runtime=runsc aicalls-sandbox:latest cat /proc/version
 | `AiCalls/Dockerfile.sandbox` | Minimal stdlib-only sandbox image |
 | `scripts/test_sandbox.py` | Math / network / timeout smoke test |
 | `scripts/build-sandbox.sh` | Builds the sandbox image |
+| `docker-compose.dev.yaml` | Dev-only dependency stack (Redis, Qdrant, MongoDB, SearXNG, Crawl4AI) |
 | `AiCalls/Dockerfile` | AiCalls app image (includes Docker CLI) |

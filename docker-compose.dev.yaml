@@ -1,0 +1,117 @@
+name: chatai
+
+# Dependency-only stack for local development.
+#
+# Starts the supporting services that AiChatBot talks to:
+#   redis, qdrant, mongodb, searxng, crawl4ai
+#
+# It has NO build sections and does NOT start frontend / backend / aicalls.
+# Run the apps themselves on the host:
+#
+#   docker compose -f docker-compose.dev.yaml up -d
+#   npm run dev
+#
+# The ports below are bound to 127.0.0.1, so host processes reach them on
+# localhost. Inside the Compose network the service names resolve as usual.
+#
+# The sandbox dev fallback is NOT enabled here; it is an application setting.
+# Put APP_ENV=development and SANDBOX_DEV_ALLOW_RUNC=1 in .env when running
+# AiCalls in the dev workspace (see AiCalls/docs/SANDBOX.md).
+#
+# NEVER enable SANDBOX_DEV_ALLOW_RUNC in production.
+
+services:
+  redis:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--ignore-warnings", "ARM64-COW-BUG"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+    networks:
+      - backend_net
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend_net
+
+  mongodb:
+    image: mongo:7.0.48
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend_net
+
+  searxng:
+    image: searxng/searxng:2026.12.4-e734a72f5
+    ports:
+      - "127.0.0.1:8888:8080"
+    environment:
+      - SEARXNG_BASE_URL=${SEARXNG_BASE_URL:-http://localhost:8888/}
+      - SEARXNG_SECRET=${SEARXNG_SECRET:-change-me-to-a-random-string}
+      - SEARXNG_LIMITER=false
+      - SEARXNG_IMAGE_PROXY=false
+      - SEARXNG_REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - backend_net
+
+  crawl4ai:
+    image: unclecode/crawl4ai:0.9.6
+    ports:
+      - "127.0.0.1:11235:11235"
+    environment:
+      - CRAWL4AI_API_TOKEN=${CRAWL4AI_API_TOKEN:-your_custom_secret_password}
+      - CRAWL4AI_EGRESS_NO_PROXY=true
+    shm_size: '1gb'
+    restart: unless-stopped
+    networks:
+      - backend_net
+
+volumes:
+  mongodb_data:
+  qdrant_data:
+
+networks:
+  backend_net:
+    driver: bridge

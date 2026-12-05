@@ -60,13 +60,14 @@ The system is split into three main components:
 
 2. **Build the Python sandbox image** (required by the `run_python` tool):
    ```bash
-   docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
+   npm run build:sandbox
    ```
 
 3. **Run the AI infrastructure** (Qdrant, SearXNG, Redis, Mongo, Crawl4AI):
    ```bash
-   docker compose up -d redis qdrant searxng mongodb crawl4ai
+   docker compose -f docker-compose.dev.yaml up -d
    ```
+   This starts only the dependency containers; it does not build the app.
    Or run the whole stack (app included) in Docker:
    ```bash
    docker compose up -d --build
@@ -147,6 +148,23 @@ npm run test:sandbox          # or: python scripts/test_sandbox.py
 
 Expected: the math test exits 0, the network test fails with a DNS error, and
 the infinite loop reports `timed_out: true` after about 10 seconds.
+
+The sandbox image is never built automatically. `npm run build:sandbox` builds
+it once per Docker daemon; Compose builds only the AiCalls app image.
+
+Inside the dev workspace (inner DinD without `runsc`) start the dependency
+containers with the dev compose file and set the gate in `.env`:
+
+```bash
+docker compose -f docker-compose.dev.yaml up -d
+# .env: APP_ENV=development and SANDBOX_DEV_ALLOW_RUNC=1
+npm run build:sandbox
+npm run dev
+```
+
+`docker-compose.dev.yaml` contains only the supporting services (Redis, Qdrant,
+MongoDB, SearXNG, Crawl4AI); it does not build the app. Production must not set
+the fallback. Full guide: [`AiCalls/docs/SANDBOX.md`](AiCalls/docs/SANDBOX.md).
 
 ### Administrative Scripts
 

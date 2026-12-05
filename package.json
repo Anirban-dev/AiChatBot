@@ -3,8 +3,11 @@
     "concurrently": "^9.2.1"
   },
   "scripts": {
-    "dev": "concurrently \"cd frontend && npm run dev\" \"cd backend && npm run dev\" \"cd aicalls && uv run main.py --active\"",
-    "server": "concurrently \"cd frontend && npm run dev\" \"cd backend && npm run dev\"",
-    "ai": "cd aicalls && uv run main.py --active"
+    "dev": "concurrently \"cd Frontend && npm run dev\" \"cd Backend && npm run dev\" \"cd AiCalls && uv run main.py --active\"",
+    "server": "concurrently \"cd Frontend && npm run dev\" \"cd Backend && npm run dev\"",
+    "ai": "cd AiCalls && uv run main.py --active",
+    "build:sandbox": "docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls",
+    "test:sandbox": "uv run --no-sync --project AiCalls python scripts/test_sandbox.py",
+    "install": "concurrently \"cd Frontend && npm install\" \"cd Backend && npm install\" \"cd AiCalls && uv sync\""
   }
 }
