@@ -8,6 +8,7 @@ import { CodeRagModal } from './CodeRag'
 import { MsgChatInput } from './MsgChatInput'
 import { TextFilePreviewModal } from './TextFilePreviewModal'
 import { MessageBubble } from './MessageBubble'
+import { ThinkingIndicator } from './ThinkingIndicator'
 import { ThreadPanel } from './ThreadPanel'
 import { getThreadHeads } from '../utils/threadUtils'
 
@@ -350,7 +351,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
   }
 
   const lastMsg = mainMessages[mainMessages.length - 1]
-  const isStreaming = lastMsg?.role === 'assistant' && lastMsg?.content?.length > 0
+  const isStreaming = lastMsg?.role === 'assistant' && ((lastMsg?.content?.length ?? 0) > 0 || (lastMsg?.reasoning?.length ?? 0) > 0)
   const isMainLoading = sendHook.loading && !allMessages.some(m => m.threadRootId && m._id === allMessages[allMessages.length - 1]?._id)
   const showTypingIndicator = (isMainLoading || sendHook.uploading) && !isStreaming
 
@@ -378,7 +379,6 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
               key={msg._id}
               msg={{ ...msg, isUser: isUserMessage }}
               isUser={isUserMessage}
-              runCode={sendHook.runCode}
               getFileIcon={sendHook.getFileIcon}
               formatFileSize={sendHook.formatFileSize}
               formatTime={sendHook.formatTime}
@@ -395,6 +395,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
               onRemoveEditFile={removeEditFile}
               onCopy={handleCopy}
               isActiveThread={activeThreadRootId === msg._id}
+              isThinking={isMainLoading && msg._id === lastMsg?._id && msg.role === 'assistant' && !msg.content}
               threadCount={threadCountMap[msg._id] || 0}
               threadIndex={getThreadIndexForAnchor(msg._id)}
               onThreadNavigate={(dir) => handleThreadNavigate(msg._id, dir)}
@@ -413,7 +414,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
           <div className="flex items-end gap-2.5 animate-in fade-in duration-200">
             <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs shrink-0 mb-0.5 shadow-sm">✦</div>
             <div
-              className="px-4 py-3 rounded-2xl rounded-bl-sm shadow-sm max-w-[80%]"
+              className="px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm max-w-[80%]"
               style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)' }}
             >
               {sendHook.uploading ? (
@@ -431,11 +432,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
                   </span>
                 </div>
               ) : (
-                <div className="flex gap-1 items-center py-1 px-1.5">
-                  <span className="w-1.5 h-1.5 bg-gray-400 dark:bg-gray-500 rounded-full animate-bounce [animation-delay:0ms]" />
-                  <span className="w-1.5 h-1.5 bg-gray-400 dark:bg-gray-500 rounded-full animate-bounce [animation-delay:150ms]" />
-                  <span className="w-1.5 h-1.5 bg-gray-400 dark:bg-gray-500 rounded-full animate-bounce [animation-delay:300ms]" />
-                </div>
+                <ThinkingIndicator />
               )}
             </div>
           </div>
@@ -501,7 +498,6 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
             onNewThread={() => handleStartNewThread(activeThreadRoot._id)}
             onOpenThreadAtIndex={(index) => openThreadAtIndex(activeThreadRoot._id, index)}
             onThreadHeadCreated={handleThreadHeadCreated}
-            runCode={sendHook.runCode}
             getFileIcon={sendHook.getFileIcon}
             formatFileSize={sendHook.formatFileSize}
             formatTime={sendHook.formatTime}
@@ -528,7 +524,6 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
               onNewThread={() => handleStartNewThread(activeThreadRoot._id)}
               onOpenThreadAtIndex={(index) => openThreadAtIndex(activeThreadRoot._id, index)}
               onThreadHeadCreated={handleThreadHeadCreated}
-              runCode={sendHook.runCode}
               getFileIcon={sendHook.getFileIcon}
               formatFileSize={sendHook.formatFileSize}
               formatTime={sendHook.formatTime}

@@ -23,7 +23,7 @@ const UsersTab = ({ onExpired }: Props) => {
   // Track targeted context parameters for modal overlay views
   const [limitsUser, setLimitsUser] = useState<AdminUser | null>(null)
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null)
-  const [confirmAction, setConfirmAction] = useState<{ type: 'role' | 'delete'; userId: string; email: string; newRole?: string } | null>(null)
+  const [confirmAction, setConfirmAction] = useState<{ type: 'role' | 'delete'; userId: string; email: string; newRole?: 'admin' | 'user' } | null>(null)
 
   const showToast = (text: string, ok: boolean) => {
     setToast({ text, ok })

@@ -15,7 +15,6 @@
     "immer": "^11.1.21",
     "js-cookie": "^3.0.8",
     "lucide-react": "^1.11.0",
-    "pyodide": "^0.29.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",

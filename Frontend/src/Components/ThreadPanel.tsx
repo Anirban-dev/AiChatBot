@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { X, MessageSquare, CornerDownRight, Send, Square, Cpu, ChevronLeft, ChevronRight, GitBranch, Plus, Trash2 } from 'lucide-react'
 import { MessageBubble } from './MessageBubble'
+import { ThinkingIndicator } from './ThinkingIndicator'
 import { useSendMessage } from './Hook/useSendMessage'
 import { useChatStore } from '../Context/ChatContext'
 import type { Message } from '../Context/ChatContext'
@@ -20,7 +21,6 @@ interface ThreadPanelProps {
   onNewThread: () => void
   onOpenThreadAtIndex: (index: number) => void
   onThreadHeadCreated: (headId: string) => void
-  runCode: (code: string) => Promise<any>
   getFileIcon: (ext: string) => React.ReactNode
   formatFileSize: (size: number) => string
   formatTime: (date: string) => string
@@ -40,7 +40,6 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
   onNewThread,
   onOpenThreadAtIndex,
   onThreadHeadCreated,
-  runCode,
   getFileIcon,
   formatFileSize,
   formatTime,
@@ -263,7 +262,7 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
   }
 
   const lastMsg = threadMessages[threadMessages.length - 1]
-  const isStreaming = lastMsg?.role === 'assistant' && lastMsg?.content?.length > 0
+  const isStreaming = lastMsg?.role === 'assistant' && ((lastMsg?.content?.length ?? 0) > 0 || (lastMsg?.reasoning?.length ?? 0) > 0)
   // Typing indicator only shows in THIS thread's panel:
   // loading is active AND the most recent message in this thread is a user message
   // (i.e. the assistant reply hasn't arrived yet).
@@ -446,7 +445,6 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
                 key={msg._id}
                 msg={{ ...msg, isUser: isUserMessage }}
                 isUser={isUserMessage}
-                runCode={runCode}
                 getFileIcon={getFileIcon}
                 formatFileSize={formatFileSize}
                 formatTime={formatTime}
@@ -462,6 +460,7 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
                 onEditFileSelect={handleEditFileSelect}
                 onRemoveEditFile={removeEditFile}
                 onCopy={(text) => navigator.clipboard.writeText(text)}
+                isThinking={threadHook.loading && msg._id === lastMsg?._id && msg.role === 'assistant' && !msg.content}
               />
             )
           })
@@ -471,7 +470,7 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
           <div className="flex items-end gap-2.5 animate-in fade-in duration-200">
             <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs shrink-0 mb-0.5 shadow-sm">✦</div>
             <div
-              className="px-4 py-3 rounded-2xl rounded-bl-sm shadow-sm max-w-[80%]"
+              className="px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm max-w-[80%]"
               style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)' }}
             >
               {threadHook.activeTool ? (
@@ -480,11 +479,7 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
                   <span>Using <span className="font-mono">{threadHook.activeTool}</span>…</span>
                 </div>
               ) : (
-                <div className="flex gap-1 items-center py-0.5 px-1">
-                  <span className="w-1.5 h-1.5 bg-gray-400 dark:bg-gray-500 rounded-full animate-bounce [animation-delay:0ms]" />
-                  <span className="w-1.5 h-1.5 bg-gray-400 dark:bg-gray-500 rounded-full animate-bounce [animation-delay:150ms]" />
-                  <span className="w-1.5 h-1.5 bg-gray-400 dark:bg-gray-500 rounded-full animate-bounce [animation-delay:300ms]" />
-                </div>
+                <ThinkingIndicator />
               )}
             </div>
           </div>

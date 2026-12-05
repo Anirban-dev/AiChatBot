@@ -17,7 +17,7 @@ The system is split into three main components:
 
 1. **Frontend**: A single-page application built using React, Vite, Tailwind CSS 4, and React Router. Highlights include full Google OAuth authentication flows, secure routing, markdown rendering with Github Flavored Markdown (GFM), and an Admin Dashboard.
 2. **Backend**: An Express server written in TypeScript. It coordinates authentication, handles session state, interacts with MongoDB, and exposes APIs for conversation logging, user permissions, and AI-provider configuration.
-3. **AiCalls Engine**: A high-performance Python microservice (managed by `uv`) that acts as the agentic brain. It manages scraping (`scrap_url.py`), vector searches (`vector_db_search.py`), and web searches using `searxng`.
+3. **AiCalls Engine**: A high-performance Python microservice (managed by `uv`) that acts as the agentic brain. It manages scraping (`scrape_url.py`), vector searches (`vector_db_search.py`), web searches via `searxng`, and hardened Python execution through the `run_python` tool (`services/python_sandbox.py`).
 
 > All environment defaults live in the root `.env.example`. Copy it to `.env` and fill in your secrets before starting.
 
@@ -37,7 +37,7 @@ The system is split into three main components:
 
 * **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite, Axios, React Router, React Markdown, GFM.
 * **Backend**: Node.js, Express, TypeScript, MongoDB (Mongoose), `dotenv`.
-* **AI Core**: Python 3.12, Pyodide (client-side execution), FastAPI/Python routines, Searxng, HuggingFace models.
+* **AI Core**: Python 3.13, FastAPI, LiteLLM, LangChain, Qdrant, SearXNG, and an ephemeral gVisor (`runsc`) Docker sandbox (`run_python`) for untrusted calculations. All code execution goes through `run_python`; the browser never executes Python.
 
 ---
 
@@ -47,7 +47,8 @@ The system is split into three main components:
 
 - Docker & Docker Compose
 - Node.js v18+
-- Python 3.12 (`uv` recommended)
+- Python 3.13 (`uv` recommended)
+- Docker socket access for the Python sandbox (`/var/run/docker.sock`)
 
 ### Quick Start
 
@@ -57,12 +58,22 @@ The system is split into three main components:
    # then edit .env: set JWT_SECRET, ENCRYPTION_KEY, MONGO_URI, GOOGLE_CLIENT_ID, AI_API, LLM API keys, etc.
    ```
 
-2. **Run the AI infrastructure** (Qdrant, Searxng, Redis, Mongo, etc.):
+2. **Build the Python sandbox image** (required by the `run_python` tool):
    ```bash
-   docker compose -f docker-compose-utils.yaml up -d
+   docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
    ```
 
-3. **Start everything from the repo root** (one command):
+3. **Run the AI infrastructure** (Qdrant, SearXNG, Redis, Mongo, Crawl4AI):
+   ```bash
+   docker compose up -d redis qdrant searxng mongodb crawl4ai
+   ```
+   Or run the whole stack (app included) in Docker:
+   ```bash
+   docker compose up -d --build
+   ```
+   > `docker compose up` builds the AiCalls app image, but **not** the sandbox image. The sandbox is a separate image by design, so build it once per Docker daemon (step 2).
+
+4. **Start everything from the repo root** (one command):
    ```bash
    npm run dev     # runs Frontend + Backend + AiCalls concurrently
    ```
@@ -75,7 +86,7 @@ The system is split into three main components:
    cd ../AiCalls && uv run main.py --active
    ```
 
-4. **Configure AI Providers (Admin)**
+5. **Configure AI Providers (Admin)**
    Sign in as an admin, open **Admin → AI APIs**, and add at least one *enabled* provider (API key + base URL).
    > Before any provider is enabled, the chat shows **"AI APIs have not been configured yet."** and sends return a friendly `503` instead of a cryptic litellm failure.
 
@@ -85,6 +96,57 @@ The system is split into three main components:
    ```bash
    uv run --project AiCalls python AiCalls\tests\import_models.py
    ```
+
+### Python Sandbox (`run_python`)
+
+The `run_python` tool executes LLM-written Python in a throwaway Docker
+container. It is used for exact math, primality checks, factorisation and any
+calculation the model should not guess.
+
+Build the image once on every Docker daemon that will run AiCalls:
+
+```bash
+docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
+```
+
+The `aicalls` service mounts `/var/run/docker.sock` so it can create those
+containers. That socket is **root-equivalent host access**: keep AiCalls
+trusted and do not expose it directly to the internet. For a hardened
+production setup, put a restricted socket proxy in front of it.
+
+Every run is started with:
+
+```text
+--rm --network=none --read-only
+--tmpfs /tmp:rw,noexec,nosuid,size=16m
+--memory=128m --memory-swap=128m --cpus=0.5 --pids-limit=32
+--cap-drop=ALL --security-opt=no-new-privileges --user 1000:1000
+```
+
+Code is streamed on stdin (`python -I -`), nothing is mounted from the host,
+output is capped at 4,000 characters, and the container is force-removed after
+10 seconds. Only the Python standard library is available.
+
+Tunables (all optional, shown with defaults):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PYTHON_SANDBOX_IMAGE` | `aicalls-sandbox:latest` | Sandbox image name |
+| `PYTHON_SANDBOX_DOCKER_BIN` | `docker` | Docker CLI path/name |
+| `PYTHON_SANDBOX_TIMEOUT` | `10` | Hard wall-clock limit (seconds) |
+| `PYTHON_SANDBOX_MAX_OUTPUT` | `4000` | Combined stdout+stderr cap (chars) |
+| `PYTHON_SANDBOX_MAX_CODE` | `20000` | Maximum submitted code size (chars) |
+| `PYTHON_SANDBOX_MAX_CONCURRENCY` | `2` | Concurrent sandbox containers |
+| `PYTHON_SANDBOX_QUEUE_TIMEOUT` | `2` | Seconds to wait for a free slot |
+
+Smoke-test the sandbox from the repo root:
+
+```bash
+npm run test:sandbox          # or: python scripts/test_sandbox.py
+```
+
+Expected: the math test exits 0, the network test fails with a DNS error, and
+the infinite loop reports `timed_out: true` after about 10 seconds.
 
 ### Administrative Scripts
 

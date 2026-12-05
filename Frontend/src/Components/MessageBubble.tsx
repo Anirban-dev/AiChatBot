@@ -1,5 +1,6 @@
-import { X, Paperclip, Send, Edit2, Copy, ChevronLeft, ChevronRight, MessageSquare, Plus, GitBranch, AlertTriangle, RotateCw } from 'lucide-react'
+import { X, Paperclip, Send, Edit2, Copy, ChevronLeft, ChevronRight, ChevronDown, MessageSquare, Plus, GitBranch, AlertTriangle, RotateCw, Brain } from 'lucide-react'
 import MarkdownRenderer from './BashComponent'
+import { ThinkingIndicator } from './ThinkingIndicator'
 import { useState, useEffect, useRef } from 'react'
 
 export interface FileInfo {
@@ -33,6 +34,7 @@ export interface MessageLike {
   isUser?: boolean
   isEdited?: boolean
   failed?: boolean
+  stopped?: boolean
 }
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.tiff'])
@@ -94,17 +96,43 @@ const ToolCallList = ({ toolCalls, isVectorDbTool }: { toolCalls: ToolCall[], is
 )
 
 // ─── Reasoning / "thought process" collapsible ─────────────────────────────
-const ReasoningBlock = ({ reasoning }: { reasoning: string }) => (
-  <details className="w-fit max-w-full group/think border border-gray-200/60 dark:border-gray-700/60 rounded-xl bg-gray-50/50 dark:bg-gray-800/10 mb-1.5 overflow-hidden transition-all duration-200">
-    <summary className="inline-flex items-center gap-1.5 px-2.5 py-1 cursor-pointer select-none text-xs font-semibold text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 list-none">
-      <span className="text-violet-500 animate-pulse">🧠</span>
-      <span>Thought process</span>
-    </summary>
-    <div className="px-3 pb-2.5 pt-1 text-xs text-gray-500 dark:text-gray-400 border-t border-gray-150 dark:border-gray-700/40 font-serif leading-relaxed whitespace-pre-wrap">
-      {reasoning}
+const ReasoningBlock = ({ reasoning, isThinking = false }: { reasoning: string; isThinking?: boolean }) => {
+  const [isOpen, setIsOpen] = useState(false)
+
+  return (
+    <div
+      className="w-fit max-w-full rounded-2xl rounded-bl-sm shadow-sm overflow-hidden transition-all duration-200"
+      style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)' }}
+    >
+      <button
+        type="button"
+        onClick={() => setIsOpen(prev => !prev)}
+        className="flex items-center gap-2 px-4 py-2.5 cursor-pointer select-none text-xs font-semibold text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+      >
+        {isThinking ? (
+          <ThinkingIndicator label="Thinking..." />
+        ) : (
+          <>
+            <Brain size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>Thought process</span>
+          </>
+        )}
+        <ChevronDown
+          size={13}
+          className={`text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {isOpen && (
+        <div
+          className="px-4 pb-3 pt-2 text-xs font-serif leading-relaxed whitespace-pre-wrap"
+          style={{ borderTop: '1px solid var(--border-light)', color: 'var(--text-secondary)' }}
+        >
+          {reasoning}
+        </div>
+      )}
     </div>
-  </details>
-)
+  )
+}
 
 // ─── Text-file attachment (code-block style card) ──────────────────────────
 const TextFileAttachmentCard = ({
@@ -181,7 +209,6 @@ const FileAttachmentPreview = ({
 // ─── The bubble itself ──────────────────────────────────────────────────────
 interface MessageBubbleProps {
   msg: MessageLike & { threadRootId?: string | null }
-  runCode: (code: string) => Promise<any>
   getFileIcon: (ext: string) => React.ReactNode
   formatFileSize: (size: number) => string
   formatTime: (date: string) => string
@@ -204,12 +231,12 @@ interface MessageBubbleProps {
   onOpenNewThread?: (msgId: string) => void
   onOpenExistingThread?: (msgId: string) => void
   isActiveThread?: boolean
+  isThinking?: boolean
   onRetryFailed?: (msg: MessageLike) => void
 }
 
 export const MessageBubble = ({
   msg,
-  runCode,
   getFileIcon,
   formatFileSize,
   formatTime,
@@ -231,6 +258,7 @@ export const MessageBubble = ({
   onOpenExistingThread,
   isActiveThread = false,
   isUser = false,
+  isThinking = false,
   onRetryFailed,
 }: MessageBubbleProps) => {
   const fileInfo = msg.fileInfo
@@ -409,7 +437,7 @@ export const MessageBubble = ({
         )}
 
         {msg.role === 'assistant' && msg.reasoning && (
-          <ReasoningBlock reasoning={msg.reasoning} />
+          <ReasoningBlock reasoning={msg.reasoning} isThinking={isThinking} />
         )}
 
         {isTextFile && fileInfo ? (
@@ -425,12 +453,12 @@ export const MessageBubble = ({
               />
               {msg.content && (
                 <div className={`pt-2 border-t ${isUser ? 'border-white/20' : 'border-gray-100 dark:border-gray-700/60'}`}>
-                  <MarkdownRenderer content={msg.content} isUser={isUser} runCode={runCode} />
+                  <MarkdownRenderer content={msg.content} isUser={isUser} />
                 </div>
               )}
             </div>
           </div>
-        ) : (
+        ) : (fileInfo || msg.content || isUser) ? (
           <div
             className={`${isUser ? userBubble : assistantBubble} relative group`}
             style={!isUser ? { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)', color: 'var(--text-primary)' } : undefined}
@@ -445,20 +473,25 @@ export const MessageBubble = ({
                 />
                 {msg.content && (
                   <div className="border-t border-white/20 dark:border-gray-700/60 pt-2 mt-1">
-                    <MarkdownRenderer content={msg.content} isUser={isUser} runCode={runCode} />
+                    <MarkdownRenderer content={msg.content} isUser={isUser} />
                   </div>
                 )}
               </div>
             ) : (
-              <MarkdownRenderer content={msg.content} isUser={isUser} runCode={runCode} />
+              <MarkdownRenderer content={msg.content} isUser={isUser} />
             )}
           </div>
-        )}
+        ) : null}
 
         <div className="flex items-center gap-3 px-1 mt-0 text-[11px] text-gray-400 dark:text-gray-500 select-none">
           <span>{formatTime(msg.createdAt)}</span>
           {msg.isEdited && (
             <span>(edited)</span>
+          )}
+          {msg.role === 'assistant' && msg.stopped && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[10px] font-medium">
+              This prompt was stopped
+            </span>
           )}
           {isUser && msg.failed && onRetryFailed && (
             <button

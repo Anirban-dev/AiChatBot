@@ -5,7 +5,6 @@ import { sendMsg, stopMsg, branchMsg, getMsgs } from '../../API/Msg'
 import { uploadFile, deleteFileFromRAG } from '../../API/File'
 import { createChat } from '../../API/Chat'
 import { useChatStore } from '../../Context/ChatContext'
-import { usePython } from './usePython'
 
 // Token counting utility (approximate: 1 token ≈ 4 characters)
 const MAX_TOKENS = 400
@@ -42,7 +41,6 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
     activeNodeId,
     setActiveNodeId
   } = useChatStore()
-  const { runCode, isReady: isPythonReady } = usePython()
 
   const messageAbortControllerRef = useRef<AbortController | null>(null)
   const uploadAbortControllerRef = useRef<AbortController | null>(null)
@@ -316,6 +314,25 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
       } else {
         console.warn('[useSendMessage] Stream interrupted (network/abort):', err.message)
       }
+      if (err.name === 'AbortError') {
+        const existingStream = getMessages(targetChatId).find((m: any) => m._id === streamingId)
+        if (existingStream) {
+          updateMessage(targetChatId, streamingId, { stopped: true })
+        } else if (userMsgPersisted) {
+          appendMessage(targetChatId, {
+            _id: streamingId,
+            role: 'assistant',
+            content: '',
+            stopped: true,
+            parentId: currentUserMsgId,
+            threadRootId: customThreadRootId || null,
+            createdAt: new Date().toISOString(),
+          })
+          if (!customThreadRootId && targetChatId === chatId) {
+            setActiveNodeId(targetChatId, streamingId)
+          }
+        }
+      }
       setActiveTool(null)
       if (!userMsgPersisted && effectiveOptimisticId) {
         updateMessage(targetChatId, effectiveOptimisticId, { failed: true })
@@ -449,6 +466,25 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         setErrorMessage(err.message || 'An unexpected branch error occurred.')
       } else {
         console.warn('[useSendMessage] Branch stream interrupted (network/abort):', err.message)
+      }
+      if (err.name === 'AbortError') {
+        const existingStream = getMessages(targetChatId).find((m: any) => m._id === streamingId)
+        if (existingStream) {
+          updateMessage(targetChatId, streamingId, { stopped: true })
+        } else if (userMsgPersisted) {
+          appendMessage(targetChatId, {
+            _id: streamingId,
+            role: 'assistant',
+            content: '',
+            stopped: true,
+            parentId: currentUserMsgId,
+            threadRootId: threadRootId || null,
+            createdAt: new Date().toISOString(),
+          })
+          if (!threadRootId && targetChatId === chatId) {
+            setActiveNodeId(targetChatId, streamingId)
+          }
+        }
       }
       setActiveTool(null)
       if (!userMsgPersisted) {
@@ -794,7 +830,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
   }, [input])
 
   return {
-    input, setInput, sendMessage, branchMessage, stopGeneration, handleFileUpload, loading, uploading, runCode, isPythonReady,
+    input, setInput, sendMessage, branchMessage, stopGeneration, handleFileUpload, loading, uploading, 
     pendingFile, previewUrl, clearStaging, handleSendAction, handleKeyDown, pendingCode, setCodeContext,
     handlePaste, handleTextPaste, countTokens, onFileSelect, formatFileSize, getFileIcon, formatTime,
     activeTool, setActiveTool, errorMessage, setErrorMessage, selectedModel, setSelectedModel, clearError,
