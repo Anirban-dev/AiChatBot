@@ -1,12 +1,11 @@
 // src/routes/messages/thread.ts
 import { Router, Response } from 'express'
 import { Message } from '../../models/msg'
-import authMiddleware, { AuthRequest } from '../../middleware/auth'
+import { AuthRequest } from '../../middleware/auth'
 import { midLimiter } from '../../utils/ratelimitHelper'
 import { writeLog } from '../../utils/logger'
 
 const router = Router({ mergeParams: true })
-router.use(authMiddleware)
 
 // ─── DELETE /api/chats/:chatId/msgs/threads/:threadHeadId ─────────────────
 // Deletes a specific thread subtree given its threadHeadId (the first reply message of the thread).

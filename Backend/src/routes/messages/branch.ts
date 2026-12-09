@@ -1,8 +1,7 @@
 // src/routes/messages/branch.ts
 //
 // Handles branch creation: creating a new AI conversation branch from a given
-// message. This replaces the old PUT /:msgId/edit endpoint which was broken
-// (sent empty history, and had a bad parentId fallback).
+// message.
 //
 // A "branch" is a new user message with the same parentId as the original
 // message being branched from, plus a full context window so the AI has
@@ -11,12 +10,10 @@
 import { Router, Response } from 'express'
 import { createParser } from 'eventsource-parser'
 import { Message } from '../../models/msg'
-import { Chat }    from '../../models/chat'
-import authMiddleware, { AuthRequest } from '../../middleware/auth'
+import { AuthRequest } from '../../middleware/auth'
 import { midLimiter } from '../../utils/ratelimitHelper'
 
 const router = Router({ mergeParams: true })
-router.use(authMiddleware)
 
 const CONTEXT_LIMIT = 100
 
@@ -93,10 +90,8 @@ router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: stri
   const targetTier = validTiers.includes(model) ? model : 'small'
 
   try {
-    const chat = await Chat.findOne({ _id: chatId, userId })
-    if (!chat) return res.status(404).json({ error: 'Chat not found' })
-
-    const originalMsg = await Message.findById(msgId)
+    // Chat ownership was already verified by requireChatParam in the parent router.
+    const originalMsg = await Message.findOne({ _id: msgId, chatId })
     if (!originalMsg) return res.status(404).json({ error: 'Message not found' })
 
     // The branch point parent: the original message's own parent.
@@ -147,12 +142,6 @@ router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: stri
         file,
         chat_id: chatId,
         mode: targetTier,
-        history: previousMessages.map((m: any) => ({
-          role: m.role,
-          content: m.content,
-          fileInfo: m.fileInfo,
-          file: m.file,
-        })),
         activePath: previousMessages.map((m: any) => ({
           role: m.role,
           content: m.content,

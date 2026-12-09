@@ -30,7 +30,7 @@ class Settings(BaseSettings):
 settings = Settings()
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter  # type: ignore
-from lib.litellm_config import CompatibilityClient
+from lib.litellm_config import LLMClient
 from utils.current_date import format_current_date_for_llm    
     
 # ── Security & Stream Gateways ────────────────────────────────────────────────
@@ -60,7 +60,7 @@ splitter = RecursiveCharacterTextSplitter(
 TOP_K_RESULTS = 4   # Quantities of context chunks pulled forward per query execution loop
 
 # ── Primary Routing Clients & Orchestration Tiers ─────────────────────────────
-client = CompatibilityClient()
+client = LLMClient()
 
 # Core tier mappings aligned to the DB-driven litellm routing profiles (ai_providers)
 LLM_SMALL_MODEL     = "small"

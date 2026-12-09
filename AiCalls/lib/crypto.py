@@ -55,13 +55,11 @@ def encrypt(plain: str) -> str:
 def decrypt(value: str | None) -> str | None:
     """Decrypt an enc:v1: value.
 
-    Returns None if it cannot be decrypted. Values NOT in the encrypted format
-    are returned unchanged (legacy plaintext rows still work).
+    Returns None for empty, malformed, tampered, or non-encrypted values.
+    Plaintext is not accepted: secrets must be stored through ``encrypt``.
     """
-    if not value:
+    if not value or not value.startswith(_PREFIX):
         return None
-    if not value.startswith(_PREFIX):
-        return value
     try:
         rest = value[len(_PREFIX):]
         iv_b64, tag_b64, ct_b64 = rest.split(":")

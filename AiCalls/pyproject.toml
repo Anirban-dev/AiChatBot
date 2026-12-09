@@ -35,7 +35,9 @@ dependencies = [
     "structlog",
     "prometheus-fastapi-instrumentator>=7.0.0",
     "prometheus-client>=0.21.0",
-    "langfuse>=2.50.0",
+    # Modern Langfuse only: v3+ speaks OTLP, which is what the OTEL callback
+    # used below expects. Legacy v2 servers are intentionally unsupported.
+    "langfuse>=3.0.0",
 ]
 
 # torch/torchvision/torchaudio stay pinned to the CPU build (they are still

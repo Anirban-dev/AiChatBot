@@ -1,10 +1,9 @@
 // src/routes/messages/stop.ts
 import { Router, Response } from 'express'
-import authMiddleware, { AuthRequest } from '../../middleware/auth'
+import { AuthRequest } from '../../middleware/auth'
 import { midLimiter } from '../../utils/ratelimitHelper'
 
 const router = Router({ mergeParams: true })
-router.use(authMiddleware)
 
 // ─── POST /stop: signal the AI engine to stop generation ─────────────────────
 router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: Response) => {

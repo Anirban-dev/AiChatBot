@@ -13,8 +13,6 @@ const router = Router()
 router.use(adminAuthMiddleware)
 
 import { getTierConfig, getEffectiveUserLimits, getDetailedUserUsage, TierFullConfig } from '../../services/limits'
-// Re-export canonical helpers from services/limits for backward compat
-export * from '../../services/limits'
 
 // ─── GET /api/admin/users ──────────────────────────────────────────────────────
 router.get('/', midLimiter, async (req: AdminRequest, res: Response) => {

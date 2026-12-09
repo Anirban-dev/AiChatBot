@@ -72,11 +72,10 @@ async def crawl4ai_scrape(client: httpx.AsyncClient, url: str) -> str:
     }
 
     async def _extract_content(data: dict | list) -> str:
-        """Extract markdown content from various crawl4ai response shapes.
-        
+        """Extract markdown content from a crawl4ai response.
+
         crawl4ai 0.9+ returns `markdown` as a MarkdownGenerationResult dict
-        (keys: raw_markdown, fit_markdown, markdown_with_citations) rather than
-        a plain string. This function handles both old and new formats.
+        (keys: raw_markdown, fit_markdown, markdown_with_citations).
         """
         if isinstance(data, list) and len(data) > 0:
             data = data[0]
@@ -153,17 +152,7 @@ async def crawl4ai_scrape(client: httpx.AsyncClient, url: str) -> str:
                 content = await _extract_content(data)
                 return content[:MAX_CONTENT_CHARS] or "No readable text content extracted."
 
-        # ── Strategy 3: legacy /scrape endpoint (older crawl4ai builds) ───────
-        res = await client.post(
-            f"{base_url}/scrape",
-            headers=headers,
-            json={"url": url},
-        )
-        if res.status_code != 200:
-            raise Exception(f"HTTP {res.status_code}: {res.text[:200]}")
-
-        content = await _extract_content(res.json())
-        return content[:MAX_CONTENT_CHARS] or "No readable text content extracted."
+        raise Exception(f"HTTP {res.status_code}: {res.text[:200]}")
 
     except Exception as e:
         raise Exception(f"Crawl4AI extraction error: {e}")

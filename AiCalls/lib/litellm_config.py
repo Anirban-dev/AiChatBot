@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import httpx
 import litellm
 import litellm.exceptions
+from bson import ObjectId
 
 # --- Monkeypatch to fix litellm bug (ValueError: invalid literal for int() with base 10: 'tool_use_failed') ---
 _original_midstream_init = litellm.exceptions.MidStreamFallbackError.__init__
@@ -74,6 +75,18 @@ _DEFAULT_TIMEOUT = httpx.Timeout(
 _IST = ZoneInfo("Asia/Kolkata")
 
 
+def _object_id(value: str | None):
+    """Return an ObjectId for valid Mongo ids, otherwise None.
+
+    The Node admin API reads these logs with Mongoose and populates `userId`;
+    writing the same field names/types keeps one log schema across both services.
+    """
+    try:
+        return ObjectId(str(value)) if value else None
+    except Exception:
+        return None
+
+
 # ── MongoDB log writer ────────────────────────────────────────────────────────
 async def log_llm_completion(
     type: str,
@@ -102,8 +115,8 @@ async def log_llm_completion(
             "cost":              cost,
             "error":             error,
             "error_details":     error_details,
-            "user_id":           user_id,
-            "chat_id":           chat_id,
+            "userId":            _object_id(user_id),
+            "chatId":            _object_id(chat_id),
             "mode":              mode,
             "ttft_ms":           ttft_ms,
             "total_chunks":      total_chunks,
@@ -179,9 +192,15 @@ async def _fetch_provider_config() -> dict:
         if doc.get("api_base"):
             params["api_base"] = doc["api_base"]
         if doc.get("api_key"):
-            # api_key is stored AES-256-GCM encrypted; decrypt before handing
-            # to litellm. Plaintext legacy values pass through unchanged.
-            params["api_key"] = decrypt(doc["api_key"])
+            # api_key must be stored as enc:v1 ciphertext (see lib/crypto.py).
+            key = decrypt(doc["api_key"])
+            if not key:
+                _llm_log.error(
+                    "[RouterConfig] Skipping tier=%s: api_key is not valid enc:v1 ciphertext",
+                    tier,
+                )
+                continue
+            params["api_key"] = key
 
         model_list.append({"model_name": tier, "litellm_params": params})
 
@@ -482,8 +501,8 @@ async def async_embedding_call(text_list: list) -> list:
         return []
 
 
-# ── OpenAI-compatible client wrapper ─────────────────────────────────────────
-class CompatibilityClient:
+# ── LLM client facade ─────────────────────────────────────────────────────────
+class LLMClient:
     class Chat:
         class Completions:
             async def create(self, model, messages, user_id=None, chat_id=None, mode=None, **kwargs):

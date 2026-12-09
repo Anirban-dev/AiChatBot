@@ -1,15 +1,21 @@
 // src/routes/messages/index.ts
 //
 // Assembles all message-related sub-routers and mounts them at the right paths.
-// This keeps each concern in its own file while exposing a single router to app.ts.
+// Auth and chat ownership are enforced once here instead of being repeated (and
+// sometimes forgotten) inside every sub-route.
 //
 import { Router } from 'express'
+import authMiddleware from '../../middleware/auth'
+import { requireChatParam } from '../../middleware/chatOwnership'
 import sendRouter   from './send'
 import stopRouter   from './stop'
 import branchRouter from './branch'
 import threadRouter from './thread'
 
 const router = Router({ mergeParams: true })
+
+router.use(authMiddleware)
+router.use(requireChatParam)
 
 // GET  /api/chats/:chatId/msgs          — fetch all messages
 // POST /api/chats/:chatId/msgs          — send a message (streams AI response)

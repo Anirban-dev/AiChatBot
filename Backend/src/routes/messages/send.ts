@@ -1,9 +1,7 @@
 // src/routes/messages/send.ts
 import { Router, Request, Response } from 'express'
 import { Message }    from '../../models/msg'
-import { Chat }       from '../../models/chat'
-import { User }       from '../../models/user'
-import authMiddleware, { AuthRequest } from '../../middleware/auth'
+import { AuthRequest } from '../../middleware/auth'
 import { midLimiter } from '../../utils/ratelimitHelper'
 import { writeLog }   from '../../utils/logger'
 import { redis }      from '../../utils/redis'
@@ -15,7 +13,6 @@ import mongoose from 'mongoose'
 import { createParser } from 'eventsource-parser'
 
 const router = Router({ mergeParams: true })
-router.use(authMiddleware)
 
 // ─── GET: fetch all messages for a chat ──────────────────────────────────────
 router.get('/', midLimiter, async (req: Request<{ chatId: string }>, res: Response) => {
@@ -42,9 +39,42 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
   const startTime = Date.now()
   let isFinished = false
 
+  // One place for the repeated audit payload (user/IP/UA/path) so each branch
+  // only declares the event-specific details.
+  const audit = (
+    action: 'AI_CHAT' | 'AI_TOOL_CALL',
+    status: 'success' | 'failed',
+    details: Record<string, unknown>,
+    latency: number = Date.now() - startTime,
+  ) =>
+    writeLog({
+      userId,
+      action,
+      status,
+      method: 'POST',
+      path: `/api/chats/${chatId}/msgs`,
+      ipAddress: req.ip ?? req.socket.remoteAddress,
+      userAgent: req.headers['user-agent'],
+      latency,
+      details: { chatId, ...details },
+    })
+
+  // App-level failures that happen before/without a model completion. Python
+  // remains the single writer for model success and stream failures.
+  const logModelFailure = (stage: string, error?: string) =>
+    LlmLog.create({
+      type: 'failure',
+      userId: new mongoose.Types.ObjectId(userId),
+      chatId: new mongoose.Types.ObjectId(chatId),
+      virtual_model: targetTier,
+      mode: targetTier,
+      latency_ms: Date.now() - startTime,
+      error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=${stage}${error ? ` error=${error}` : ''}`,
+      timestamp: new Date(),
+    }).catch((e: any) => console.error(`[LlmLog] Failed to write ${stage} log:`, e))
+
   try {
-    const chat = await Chat.findOne({ _id: chatId, userId })
-    if (!chat) return res.status(404).json({ error: 'Chat not found' })
+    // Chat ownership was already verified by requireChatParam in the parent router.
 
     // ─── Redis period-aware limit pre-check (Model-Specific & Global) ───────────
     const now = new Date()
@@ -68,12 +98,11 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
 
     if (modelRequestsUsed >= modelLimit.rpm) {
       const retryAfter = await redis.ttl(modelRpmKey) || null
-      await writeLog({
-        userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-        path: `/api/chats/${chatId}/msgs`,
-        ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-        latency: Date.now() - startTime,
-        details: { chatId, model: targetTier, reason: `Request limit reached for ${targetTier} model (${modelPeriod})`, limit: modelLimit.rpm, used: modelRequestsUsed },
+      await audit('AI_CHAT', 'failed', {
+        model: targetTier,
+        reason: `Request limit reached for ${targetTier} model (${modelPeriod})`,
+        limit: modelLimit.rpm,
+        used: modelRequestsUsed,
       })
       const retryMsg = retryAfter
         ? `${retryAfter > 3600 ? Math.ceil(retryAfter / 3600) : Math.ceil(retryAfter / 60)} ${
@@ -87,12 +116,11 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
 
     if (modelTokensUsed >= modelLimit.tpm) {
       const retryAfter = await redis.ttl(modelTpmKey) || null
-      await writeLog({
-        userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-        path: `/api/chats/${chatId}/msgs`,
-        ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-        latency: Date.now() - startTime,
-        details: { chatId, model: targetTier, reason: `Token quota reached for ${targetTier} model (${modelPeriod})`, limit: modelLimit.tpm, used: modelTokensUsed },
+      await audit('AI_CHAT', 'failed', {
+        model: targetTier,
+        reason: `Token quota reached for ${targetTier} model (${modelPeriod})`,
+        limit: modelLimit.tpm,
+        used: modelTokensUsed,
       })
       const retryMsg = retryAfter
         ? `${retryAfter > 3600 ? Math.ceil(retryAfter / 3600) : Math.ceil(retryAfter / 60)} ${
@@ -115,23 +143,12 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
   }
 
   if (enabledProviderCount === 0) {
-    await writeLog({
-      userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-      path: `/api/chats/${chatId}/msgs`,
-      ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-      latency: Date.now() - startTime,
-      details: { chatId, stage: 'ai_not_configured', targetTier, enabledProviderCount: 0 },
+    await audit('AI_CHAT', 'failed', {
+      stage: 'ai_not_configured',
+      targetTier,
+      enabledProviderCount: 0,
     })
-    LlmLog.create({
-      type: 'failure',
-      userId: new mongoose.Types.ObjectId(userId),
-      chatId: new mongoose.Types.ObjectId(chatId),
-      virtual_model: targetTier,
-      mode: targetTier,
-      latency_ms: Date.now() - startTime,
-      error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=ai_not_configured`,
-      timestamp: new Date(),
-    }).catch((e: any) => console.error('[LlmLog] Failed to write not-configured log:', e))
+    logModelFailure('ai_not_configured')
 
     isFinished = true
     return res.status(503).json({
@@ -262,12 +279,6 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
         file,
         chat_id: chatId,
         mode: targetTier,
-        history: previousMessages.map(m => ({
-          role: m.role,
-          content: m.content,
-          fileInfo: (m as any).fileInfo,
-          file: (m as any).file,
-        })),
         activePath: previousMessages.map(m => ({
           role: m.role,
           content: m.content,
@@ -286,24 +297,12 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
         if (body?.message) quotaMessage = body.message
       } catch { }
 
-      await writeLog({
-        userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-        path: `/api/chats/${chatId}/msgs`,
-        ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-        latency: Date.now() - startTime,
-        details: { chatId, stage: 'quota_exhausted', userTier, targetTier },
+      await audit('AI_CHAT', 'failed', {
+        stage: 'quota_exhausted',
+        userTier,
+        targetTier,
       })
-
-      LlmLog.create({
-        type: 'failure',
-        userId: new mongoose.Types.ObjectId(userId),
-        chatId: new mongoose.Types.ObjectId(chatId),
-        virtual_model: targetTier,
-        mode: targetTier,
-        latency_ms: Date.now() - startTime,
-        error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=quota_exhausted`,
-        timestamp: new Date(),
-      }).catch((e: any) => console.error('[LlmLog] Failed to write quota failure log:', e))
+      logModelFailure('quota_exhausted')
 
       isFinished = true
       res.write(`event: error\ndata: ${JSON.stringify({ type: 'QUOTA_EXHAUSTED', message: quotaMessage })}\n\n`)
@@ -318,24 +317,12 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
         pythonError = body?.detail ?? body?.error ?? pythonError
       } catch { }
 
-      await writeLog({
-        userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-        path: `/api/chats/${chatId}/msgs`,
-        ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-        latency: Date.now() - startTime,
-        details: { chatId, stage: 'python_api_error', httpStatus: response.status, pythonMessage: pythonError },
+      await audit('AI_CHAT', 'failed', {
+        stage: 'python_api_error',
+        httpStatus: response.status,
+        pythonMessage: pythonError,
       })
-
-      LlmLog.create({
-        type: 'failure',
-        userId: new mongoose.Types.ObjectId(userId),
-        chatId: new mongoose.Types.ObjectId(chatId),
-        virtual_model: targetTier,
-        mode: targetTier,
-        latency_ms: Date.now() - startTime,
-        error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=python_api_error error=${pythonError}`,
-        timestamp: new Date(),
-      }).catch((e: any) => console.error('[LlmLog] Failed to write lifecycle failure log:', e))
+      logModelFailure('python_api_error', pythonError)
 
       isFinished = true
       // Forward the actual Python/provider error (truncated) instead of a
@@ -383,25 +370,15 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
           pythonErrMsg = parsed?.message ?? pythonErrMsg
         } catch { }
 
-        writeLog({
-          userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-          path: `/api/chats/${chatId}/msgs`,
-          ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-          latency: Date.now() - startTime,
-          details: { chatId, stage: 'python_stream_error', pythonMessage: pythonErrMsg, targetTier },
+        audit('AI_CHAT', 'failed', {
+          stage: 'python_stream_error',
+          pythonMessage: pythonErrMsg,
+          targetTier,
         })
 
-        LlmLog.create({
-          type: 'failure',
-          userId: new mongoose.Types.ObjectId(userId),
-          chatId: new mongoose.Types.ObjectId(chatId),
-          virtual_model: targetTier,
-          mode: targetTier,
-          latency_ms: Date.now() - startTime,
-          error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=python_stream_error error=${pythonErrMsg}`,
-          timestamp: new Date(),
-        }).catch((e: any) => console.error('[LlmLog] Failed to write stream-error log:', e))
-
+        // Python owns the model-level failure event; Node only writes the
+        // app-level audit log above. Writing both produced duplicate rows in
+        // `llmlogs` with different schemas.
         res.write(`event: error\ndata: ${JSON.stringify({ message: `Stream interrupted: ${String(pythonErrMsg).slice(0, 400)}` })}\n\n`)
         return
       }
@@ -424,13 +401,12 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
             activeToolCalls.push({ id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError })
           }
 
-          writeLog({
-            userId, action: 'AI_TOOL_CALL', status: toolStatus === 'failed' ? 'failed' : 'success', method: 'POST',
-            path: `/api/chats/${chatId}/msgs`,
-            ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-            latency: Date.now() - startTime,
-            details: { chatId, toolName, toolStatus, toolResult, toolError },
-          }).catch(e => console.error('Tool call log error:', e))
+          audit('AI_TOOL_CALL', toolStatus === 'failed' ? 'failed' : 'success', {
+            toolName,
+            toolStatus,
+            toolResult,
+            toolError,
+          })
 
           if (toolStatus !== 'running') {
             const toolLatencyMs = Math.max(0, Date.now() - (toolStartedAt[toolId] ?? Date.now()))
@@ -537,24 +513,8 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
 
     // ── Persist completed response ─────────────────────────────────────────────
     if (!hasSeenActivity && !fullContent.trim()) {
-      await writeLog({
-        userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-        path: `/api/chats/${chatId}/msgs`,
-        ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-        latency: Date.now() - startTime,
-        details: { chatId, stage: 'empty_response', targetTier },
-      })
-
-      LlmLog.create({
-        type: 'failure',
-        userId: new mongoose.Types.ObjectId(userId),
-        chatId: new mongoose.Types.ObjectId(chatId),
-        virtual_model: targetTier,
-        mode: targetTier,
-        latency_ms: Date.now() - startTime,
-        error: `FAILURE tier=${targetTier} user=${userId} chat=${chatId} stage=empty_response`,
-        timestamp: new Date(),
-      }).catch((e: any) => console.error('[LlmLog] Failed to write empty-response failure log:', e))
+      await audit('AI_CHAT', 'failed', { stage: 'empty_response', targetTier })
+      logModelFailure('empty_response')
 
       isFinished = true
       res.write(`event: error\ndata: ${JSON.stringify({
@@ -617,44 +577,28 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
 
     const finalLatency = Date.now() - startTime
 
-    LlmLog.create({
-      type: 'success',
-      userId: new mongoose.Types.ObjectId(userId),
-      chatId: new mongoose.Types.ObjectId(chatId),
-      virtual_model: targetTier,
-      mode: targetTier,
-      latency_ms: finalLatency,
-      ttft_ms: ttftMs ?? undefined,
-      prompt_tokens: Math.ceil(content.length / 4),
-      completion_tokens: Math.ceil(fullContent.length / 4),
-      error: `SUCCESS tier=${targetTier} user=${userId} chat=${chatId} latency=${finalLatency}ms ttft=${ttftMs ?? '—'}ms tools=${activeToolCalls.length}`,
-      timestamp: new Date(),
-    }).catch((e: any) => console.error('[LlmLog] Failed to write lifecycle log:', e))
+    // Model-level success is written by Python (`async_chat_completion`), with
+    // real token/cost data and the same userId/chatId fields. Node keeps the
+    // app-level audit log below and tool-call events only.
 
-    await writeLog({
-      userId, action: 'AI_CHAT', status: 'success', method: 'POST',
-      path: `/api/chats/${chatId}/msgs`,
-      ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-      latency: finalLatency,
-      details: {
-        chatId, targetTier, ttft_ms: ttftMs,
-        promptLength: content.length, responseLength: fullContent.length,
-        toolCallCount: activeToolCalls.length,
-        toolsUsed: activeToolCalls.map((tc: any) => tc.name ?? tc.functionName ?? 'unknown'),
-      },
-    })
+    await audit('AI_CHAT', 'success', {
+      targetTier,
+      ttft_ms: ttftMs,
+      promptLength: content.length,
+      responseLength: fullContent.length,
+      toolCallCount: activeToolCalls.length,
+      toolsUsed: activeToolCalls.map((tc: any) => tc.name ?? tc.functionName ?? 'unknown'),
+    }, finalLatency)
 
   } catch (err) {
     const latency = Date.now() - startTime
     console.error('Core Streaming Loop Exception:', err)
 
-    await writeLog({
-      userId: req.userId, action: 'AI_CHAT', status: 'failed', method: 'POST',
-      path: `/api/chats/${chatId}/msgs`,
-      ipAddress: req.ip ?? req.socket.remoteAddress, userAgent: req.headers['user-agent'],
-      latency,
-      details: { chatId, stage: 'middleware_exception', error: err instanceof Error ? err.message : String(err), stack: err instanceof Error ? err.stack : undefined },
-    })
+    await audit('AI_CHAT', 'failed', {
+      stage: 'middleware_exception',
+      error: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    }, latency)
 
     isFinished = true
     if (!res.headersSent) {

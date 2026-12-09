@@ -1,10 +1,17 @@
-# Scrape configuration for an external (outside-docker) Prometheus instance.
-# Merge these scrape_configs into your existing prometheus.yml.
+# Scrape configuration for Prometheus.
 #
-# Notes:
-# - Use host.docker.internal:3001 / host.docker.internal:8005 when Prometheus
-#   runs in another Docker container (ensure extra_hosts: host.docker.internal:host-gateway).
-# - Use localhost:3001 / localhost:8005 if Prometheus runs directly on the host.
+# Recommended (secure): let Prometheus join the app's private compose network
+# and scrape the /metrics endpoints over that network. The ports stay bound to
+# 127.0.0.1 on the host, and AiCalls is never published to the LAN.
+#
+#   docker network connect chatai_backend_net <prometheus-container>
+#   # merge the scrape_configs below into the Prometheus config and reload:
+#   curl -X POST http://<prometheus-host>:9090/-/reload
+#
+# If Prometheus runs directly on the Docker host instead of in a container,
+# replace the targets with:
+#   - targets: ["127.0.0.1:3001"]   # backend
+#   - targets: ["127.0.0.1:8005"]   # aicalls
 
 global:
   scrape_interval: 15s
@@ -14,13 +21,13 @@ scrape_configs:
   - job_name: "chatai-backend"
     metrics_path: /metrics
     static_configs:
-      - targets: ["host.docker.internal:3001"]
+      - targets: ["backend:3000"]
         labels:
           service: "backend"
 
   - job_name: "chatai-aicalls"
     metrics_path: /metrics
     static_configs:
-      - targets: ["host.docker.internal:8005"]
+      - targets: ["aicalls:8000"]
         labels:
           service: "aicalls"

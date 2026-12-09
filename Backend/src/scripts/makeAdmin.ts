@@ -16,10 +16,10 @@ if (!email) {
 }
 
 async function makeAdmin() {
-  const mongoUri = process.env.MONGO_URI || process.env.DATABASE_URL
+  const mongoUri = process.env.MONGO_URI
 
   if (!mongoUri) {
-    console.error('\x1b[31m%s\x1b[0m', '❌ MONGO_URI or DATABASE_URL not found in env.')
+    console.error('\x1b[31m%s\x1b[0m', '❌ MONGO_URI not found in env.')
     process.exit(1)
   }
 

@@ -94,8 +94,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
         body            = await request.json()
         chat_id         = body.get("chat_id", chat_id_hdr or "unknown")
         user_prompt     = body.get("message", "")
-        history         = body.get("history", [])
-        active_path     = body.get("activePath", [])  # New: Active linear path
+        active_path     = body.get("activePath", [])
         enable_thinking = body.get("enable_thinking", False)
         mode            = body.get("mode", "small")
 
@@ -112,7 +111,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
 
         _log.info(
             f"[Request] chat={chat_id} user={user_id} mode={mode} "
-            f"history_len={len(history)} prompt_len={len(user_prompt)}"
+            f"history_len={len(active_path)} prompt_len={len(user_prompt)}"
         )
 
         # ── 2. BUILD SYSTEM PROMPT ────────────────────────────────────────────
@@ -205,8 +204,8 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
         })
 
         # ── 5. SLIDING WINDOW STATE UPDATE ───────────────────────────────────
-        if len(history) >= _WINDOW_SIZE and len(history) % _WINDOW_SIZE == 0:
-            sliding_out = history[:_WINDOW_SIZE]
+        if len(active_path) >= _WINDOW_SIZE and len(active_path) % _WINDOW_SIZE == 0:
+            sliding_out = active_path[:_WINDOW_SIZE]
             background_tasks.add_task(ss.schedule_update, chat_id, sliding_out)
 
         thinking_kwargs = build_thinking_kwargs(mode, enable_thinking)

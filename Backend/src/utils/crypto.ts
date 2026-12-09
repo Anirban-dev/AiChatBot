@@ -31,13 +31,11 @@ export function encryptSecret(plain?: string): string {
 
 /**
  * Decrypt an `enc:v1:` value.
- * - Returns null when the value is encrypted but cannot be decrypted (bad key / tampered).
- * - Returns the value unchanged when it is NOT in the encrypted format
- *   (legacy plaintext rows keep working until they are re-saved through the UI).
+ * Returns null for empty, malformed, tampered, or non-encrypted values.
+ * Plaintext is not accepted: secrets must be stored with `encryptSecret`.
  */
 export function decryptSecret(value?: string): string | null {
-  if (!value) return null
-  if (!value.startsWith(ENCRYPTED_PREFIX)) return value
+  if (!value || !value.startsWith(ENCRYPTED_PREFIX)) return null
   try {
     const [, ivB64, tagB64, ctB64] = value.split(':')
     const decipher = crypto.createDecipheriv('aes-256-gcm', KEY, Buffer.from(ivB64, 'base64'))

@@ -2,11 +2,11 @@
 Prometheus metrics and Langfuse tracing setup for AiCalls.
 """
 
-import importlib.metadata
 import logging
 import os
 from typing import Optional
 
+import httpx
 import litellm
 from fastapi import FastAPI
 from prometheus_client import Counter, Histogram
@@ -71,6 +71,66 @@ def _is_placeholder(value: Optional[str]) -> bool:
     return not cleaned or cleaned.endswith("...") or "your-" in cleaned.lower()
 
 
+def _server_major(version: str) -> Optional[int]:
+    try:
+        return int(str(version).lstrip("v").split(".")[0])
+    except Exception:
+        return None
+
+
+def _probe_langfuse(
+    base_url: str,
+    public_key: str,
+    secret_key: str,
+) -> tuple[str, Optional[bool]]:
+    """Check server reachability/version and credentials.
+
+    Returns ``(server_version, auth_ok)``. ``auth_ok`` is ``False`` when the
+    server explicitly rejects the keys, so the caller can disable tracing
+    loudly instead of failing silently on every completion.
+    """
+    base = base_url.rstrip("/")
+    server_version = ""
+    auth_ok: Optional[bool] = None
+    try:
+        with httpx.Client(timeout=3.0) as client:
+            try:
+                health = client.get(f"{base}/api/public/health")
+                if health.status_code == 200:
+                    server_version = str(health.json().get("version", ""))
+            except Exception as exc:
+                _log.error(
+                    "[Langfuse] Cannot reach %s: %s",
+                    base,
+                    str(exc).splitlines()[0][:200],
+                )
+                return "", None
+
+            auth = client.get(
+                f"{base}/api/public/projects",
+                auth=(public_key, secret_key),
+            )
+            if auth.status_code == 401:
+                auth_ok = False
+                _log.error(
+                    "[Langfuse] %s rejected the configured keys (401). "
+                    "Copy the public/secret keys again from the Langfuse project settings.",
+                    base,
+                )
+            elif auth.status_code >= 400:
+                _log.warning(
+                    "[Langfuse] Project check returned HTTP %s from %s",
+                    auth.status_code,
+                    base,
+                )
+            else:
+                auth_ok = True
+                _log.info("[Langfuse] Credentials accepted by %s", base)
+    except Exception as exc:
+        _log.error("[Langfuse] Probe failed: %s", str(exc).splitlines()[0][:200])
+    return server_version, auth_ok
+
+
 def configure_langfuse() -> bool:
     """Enable LiteLLM -> Langfuse tracing when valid credentials are present."""
     global _LANGFUSE_ENABLED
@@ -88,25 +148,35 @@ def configure_langfuse() -> bool:
         os.environ.setdefault("LANGFUSE_HOST", host)
         os.environ.setdefault("LANGFUSE_BASE_URL", host)
 
-    # Langfuse v3+ uses OpenTelemetry via LiteLLM's `langfuse_otel` callback;
-    # Langfuse v2 uses the legacy `langfuse` callback.
-    callback_name = "langfuse_otel"
-    try:
-        major = int(importlib.metadata.version("langfuse").split(".")[0])
-        if major < 3:
-            callback_name = "langfuse"
-    except Exception:
-        pass
+    server_version, auth_ok = (
+        _probe_langfuse(host, public_key, secret_key) if host else ("", None)
+    )
+
+    if auth_ok is False:
+        _log.error("[Langfuse] Tracing disabled: the server rejected the configured keys.")
+        _LANGFUSE_ENABLED = False
+        return False
+
+    server_major = _server_major(server_version)
+    if server_major is not None and server_major < 3:
+        _log.error(
+            "[Langfuse] Server %s is legacy (v2). This app requires Langfuse v3+ "
+            "so traces are sent over OTLP. Upgrade the server or point "
+            "LANGFUSE_HOST at a v3+ instance; the v2 callback was removed.",
+            server_version,
+        )
+        _LANGFUSE_ENABLED = False
+        return False
 
     callbacks = list(getattr(litellm, "callbacks", []) or [])
-    if callback_name not in callbacks:
-        callbacks.append(callback_name)
+    if "langfuse_otel" not in callbacks:
+        callbacks.append("langfuse_otel")
     litellm.callbacks = callbacks
 
     _LANGFUSE_ENABLED = True
     _log.info(
-        "[Langfuse] Tracing enabled (callback=%s, host=%s)",
-        callback_name,
+        "[Langfuse] Tracing enabled (callback=langfuse_otel, server=%s, host=%s)",
+        server_version or "?",
         host or "default",
     )
     return True

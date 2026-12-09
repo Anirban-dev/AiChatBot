@@ -7,6 +7,7 @@ import path from 'path'
 import { categoryUploadLimiter } from '../middleware/uploadRateLimiter'
 import { writeLog } from '../utils/logger'
 import { AiProvider } from '../models/aiProvider'
+import { findOwnedChat } from '../services/chatAccess'
 
 const router = Router()
 const upload = multer({ storage: multer.memoryStorage() })
@@ -20,6 +21,9 @@ router.use(authMiddleware)
 router.post('/upload', upload.single('file'), categoryUploadLimiter, async (req: AuthRequest, res: Response) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' })
   if (!req.body.chatId) return res.status(400).json({ error: 'chatId is required' })
+
+  const ownedChat = await findOwnedChat(req.userId, req.body.chatId)
+  if (!ownedChat) return res.status(404).json({ error: 'Chat not found' })
 
   // ── Pre-flight: AI must be configured to index/process attachments ─────────
   try {
@@ -154,6 +158,9 @@ router.post('/delete', async (req: AuthRequest, res: Response) => {
   const { filename, chatId } = req.body
   if (!filename) return res.status(400).json({ error: 'Filename is required' })
   if (!chatId) return res.status(400).json({ error: 'chatId is required' })
+
+  const ownedChat = await findOwnedChat(req.userId, chatId)
+  if (!ownedChat) return res.status(404).json({ error: 'Chat not found' })
 
   const startTime = Date.now()
 

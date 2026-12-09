@@ -5,6 +5,7 @@ import authMiddleware, { AuthRequest } from '../middleware/auth'
 import { genLimiter, midLimiter, strictLimiter, vgenLimiter } from '../utils/ratelimitHelper'
 import { writeLog } from '../utils/logger'
 import { validate, schemas } from '../middleware/validate'
+import { findOwnedChat } from '../services/chatAccess'
 
 const router = Router()
 
@@ -59,7 +60,7 @@ router.get('/allchats', genLimiter, async (req: AuthRequest, res: Response) => {
 // Get chat
 router.get('/:id', vgenLimiter, validate({ params: schemas.chatIdParam }), async (req: AuthRequest, res: Response) => {
   try {
-    const chat = await Chat.findById((req.params as { id: string }).id)
+    const chat = await findOwnedChat(req.userId, (req.params as { id: string }).id)
     if (!chat) return res.status(404).json({ error: 'Chat not found' })
     res.json({ id: chat.id, title: chat.title })
   } catch (err) {

@@ -30,7 +30,7 @@ services:
       context: ./Backend
       dockerfile: Dockerfile
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     environment:
       - MONGO_URI=${MONGO_URI:-mongodb://mongodb:27017/AiAssistant_dev}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379}
@@ -59,7 +59,7 @@ services:
       context: ./AiCalls
       dockerfile: Dockerfile
     ports:
-      - "8005:8000"
+      - "127.0.0.1:8005:8000"
     environment:
       - PYTHONUTF8=${PYTHONUTF8:-1}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379}
