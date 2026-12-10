@@ -4,6 +4,7 @@ import mongoose from 'mongoose'
 import { Log } from '../../models/log'
 import { adminAuthMiddleware, AdminRequest } from '../../middleware/auth'
 import { midLimiter } from '../../utils/ratelimitHelper'
+import { resolveUserFilter } from '../../utils/userFilter'
 
 const router = Router()
 router.use(adminAuthMiddleware)
@@ -16,6 +17,7 @@ router.get('/', midLimiter, async (req: AdminRequest, res: Response) => {
     const status   = (req.query.status   as string) || ''
     const action   = (req.query.action   as string) || ''
     const userId   = (req.query.userId   as string) || ''
+    const username = (req.query.username as string) || ''
     const dateFrom = (req.query.dateFrom as string) || ''
     const dateTo   = (req.query.dateTo   as string) || ''
     const page     = parseInt(req.query.page  as string) || 1
@@ -25,9 +27,8 @@ router.get('/', midLimiter, async (req: AdminRequest, res: Response) => {
     const query: any = {}
     if (status) query.status = status
     if (action) query.action = action
-    if (userId && mongoose.Types.ObjectId.isValid(userId)) {
-      query.userId = new mongoose.Types.ObjectId(userId)
-    }
+    const userFilter = await resolveUserFilter(userId, username)
+    if (userFilter !== undefined) query.userId = userFilter
     if (dateFrom || dateTo) {
       query.createdAt = {}
       if (dateFrom) query.createdAt.$gte = new Date(dateFrom)
@@ -174,17 +175,17 @@ router.delete('/:id', midLimiter, async (req: AdminRequest<{ id: string }>, res:
 // ── DELETE /api/admin/logs ────────────────────────────────────────────────────
 router.delete('/', midLimiter, async (req: AdminRequest, res: Response) => {
   try {
-    const search = (req.query.search as string) || ''
-    const status = (req.query.status as string) || ''
-    const action = (req.query.action as string) || ''
-    const userId = (req.query.userId as string) || ''
+    const search   = (req.query.search   as string) || ''
+    const status   = (req.query.status   as string) || ''
+    const action   = (req.query.action   as string) || ''
+    const userId   = (req.query.userId   as string) || ''
+    const username = (req.query.username as string) || ''
 
     const query: any = {}
     if (status) query.status = status
     if (action) query.action = action
-    if (userId && mongoose.Types.ObjectId.isValid(userId)) {
-      query.userId = new mongoose.Types.ObjectId(userId)
-    }
+    const userFilter = await resolveUserFilter(userId, username)
+    if (userFilter !== undefined) query.userId = userFilter
     if (search) {
       query.$or = [
         { action: { $regex: search, $options: 'i' } },

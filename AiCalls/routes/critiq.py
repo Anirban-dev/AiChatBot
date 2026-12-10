@@ -290,7 +290,14 @@ async def run_critiq(
 
             # Notify client of running tools
             for tc in tool_calls:
-                yield f"data: {json.dumps({'tool_call': {'id': tc['id'], 'name': tc['function']['name']}, 'status': 'running'})}\n\n"
+                func_name = tc["function"]["name"]
+                code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
+                payload = {
+                    "tool_call": {"id": tc["id"], "name": func_name},
+                    "status": "running",
+                    **({"code": code} if code is not None else {}),
+                }
+                yield f"data: {json.dumps(payload)}\n\n"
 
             # Append assistant turn to history
             messages.append({
@@ -319,7 +326,22 @@ async def run_critiq(
                     *[_run_tool(tc) for tc in normal_calls]
                 )
                 for tc, (result, is_error) in zip(normal_calls, normal_results):
-                    yield f"data: {json.dumps({'tool_call': {'id': tc['id'], 'name': tc['function']['name']}, 'status': 'failed' if is_error else 'completed', 'result': result if not is_error else '', 'error': result if is_error else ''})}\n\n"
+                    func_name = tc["function"]["name"]
+                    code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
+                    urls = (
+                        tool_manager.extract_web_search_urls(result)
+                        if func_name == "web_search" and not is_error
+                        else []
+                    )
+                    payload = {
+                        "tool_call": {"id": tc["id"], "name": func_name},
+                        "status": "failed" if is_error else "completed",
+                        "result": result if not is_error else "",
+                        "error": result if is_error else "",
+                        **({"code": code} if code is not None else {}),
+                        **({"urls": urls} if urls else {}),
+                    }
+                    yield f"data: {json.dumps(payload)}\n\n"
                     messages.append({
                         "role":         "tool",
                         "tool_call_id": tc["id"],

@@ -1,8 +1,21 @@
 import asyncio
+from contextvars import ContextVar, Token
 
 import httpx  # type: ignore
 from langchain_core.tools import tool  # type: ignore
 from config import SEARXNG_URL
+
+_research_paper_mode: ContextVar[bool] = ContextVar("research_paper_mode", default=False)
+
+
+def set_research_paper_mode(enabled: bool) -> Token[bool]:
+    """Scope SearXNG research-paper-only mode to the current async request."""
+    return _research_paper_mode.set(bool(enabled))
+
+
+def reset_research_paper_mode(token: Token[bool]) -> None:
+    """Restore the previous research-paper-only mode for the async context."""
+    _research_paper_mode.reset(token)
 
 # SearXNG runs on the local Docker network, so failures are usually transient
 # (container restart, 429 bot-detection, brief 502). Retry once before giving up.
@@ -49,6 +62,9 @@ async def web_search(query: str) -> str:
     search_res: httpx.Response | None = None
     last_error = "unknown error"
 
+    paper_only = _research_paper_mode.get()
+    search_category = "science" if paper_only else "general"
+
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS),
         follow_redirects=True,
@@ -60,7 +76,7 @@ async def web_search(query: str) -> str:
                     params={
                         "q": clean_query,
                         "format": "json",
-                        "categories": "general",
+                        "categories": search_category,
                     },
                     headers=proxy_headers,
                 )
@@ -106,6 +122,8 @@ async def web_search(query: str) -> str:
     answers = payload.get("answers", [])
 
     if not raw_results and not answers:
+        if paper_only:
+            return "SearXNG returned zero research paper results for this query."
         return "SearXNG returned zero search results for this query."
 
     # Preserve SearXNG's relevance score ordering (highest score first)
@@ -126,9 +144,22 @@ async def web_search(query: str) -> str:
         url = item.get("url", "").strip()
         snippet = (item.get("content") or "No snippet available.").strip()
 
+        meta_parts = []
+        if paper_only:
+            if item.get("journal"):
+                meta_parts.append(f"Journal: {item['journal']}")
+            if item.get("publishedDate"):
+                meta_parts.append(f"Published: {item['publishedDate']}")
+            if item.get("authors"):
+                authors = item["authors"]
+                if isinstance(authors, list):
+                    authors = ", ".join(str(a) for a in authors[:5])
+                meta_parts.append(f"Authors: {authors}")
+
+        meta_line = f"\n   {' | '.join(meta_parts)}" if meta_parts else ""
         search_output.append(
             f"{idx}. Title: {title}\n"
-            f"   URL: {url}\n"
+            f"   URL: {url}{meta_line}\n"
             f"   Snippet: {snippet}"
         )
 

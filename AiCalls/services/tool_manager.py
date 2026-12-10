@@ -1,6 +1,8 @@
 """Registry and invocation helpers for the application's LangChain tools."""
 
+import json
 import logging
+import re
 from copy import deepcopy
 from functools import lru_cache
 
@@ -96,3 +98,33 @@ def is_vector_db_available(mode: str) -> bool:
         True if vector DB is available for 'large', 'thinking', or 'critiq' mode
     """
     return _vector_db_enabled(mode)
+
+
+_SEARCH_URL_RE = re.compile(r"^\s*URL:\s*(https?://\S+)", re.MULTILINE)
+
+
+def extract_tool_code(func_name: str, raw_arguments: str | None) -> str | None:
+    """Extract the `code` string from a `run_python` tool call's JSON arguments."""
+    if func_name != "run_python" or not raw_arguments:
+        return None
+    try:
+        parsed = json.loads(raw_arguments)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if isinstance(parsed, dict):
+        code = parsed.get("code")
+        return code if isinstance(code, str) else None
+    return None
+
+
+def extract_web_search_urls(result: str) -> list[str]:
+    """Extract unique fetched URLs from `web_search` tool output."""
+    if not result:
+        return []
+    seen: set[str] = set()
+    urls: list[str] = []
+    for url in _SEARCH_URL_RE.findall(result):
+        if url not in seen:
+            seen.add(url)
+            urls.append(url)
+    return urls

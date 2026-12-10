@@ -134,7 +134,7 @@ export const AgentToolsPanel = ({
               <User size={11} className="absolute left-2.5 top-2.5 text-slate-400" />
               <input
                 type="text"
-                placeholder="Filter by userId…"
+                placeholder="Filter by username…"
                 value={userFilter}
                 onChange={e => onUserFilterChange(e.target.value)}
                 className="pl-7 pr-3 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/10 transition placeholder-slate-400 max-w-40"

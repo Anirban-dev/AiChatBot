@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { X, MessageSquare, CornerDownRight, Send, Square, Cpu, ChevronLeft, ChevronRight, GitBranch, Plus, Trash2 } from 'lucide-react'
+import { X, MessageSquare, CornerDownRight, Send, Square, Cpu, ChevronLeft, ChevronRight, GitBranch, Plus, Trash2, GraduationCap } from 'lucide-react'
 import { MessageBubble } from './MessageBubble'
 import { ThinkingIndicator } from './ThinkingIndicator'
 import { useSendMessage } from './Hook/useSendMessage'
@@ -520,6 +520,27 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
             className="flex-1 bg-transparent resize-none outline-none text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 leading-relaxed py-0.5 min-h-[22px] max-h-[120px] overflow-y-auto"
           />
           <div className="flex items-center gap-1.5 shrink-0 mb-0.5">
+            {threadHook.selectedModel !== 'small' && (
+              <button
+                type="button"
+                onClick={() => threadHook.setResearchPaperMode(prev => !prev)}
+                disabled={threadHook.loading}
+                aria-pressed={threadHook.researchPaperMode}
+                title={
+                  threadHook.researchPaperMode
+                    ? 'Research Paper Mode ON: SearXNG searches only academic research papers'
+                    : 'Research Paper Mode OFF: click to restrict SearXNG to research papers only'
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  threadHook.researchPaperMode
+                    ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-400 dark:border-indigo-500/60 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                    : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
+                }`}
+              >
+                <GraduationCap size={12} />
+                <span className="hidden sm:inline">Papers</span>
+              </button>
+            )}
             <ModelSelector
               value={threadHook.selectedModel || 'small'}
               onChange={threadHook.setSelectedModel}

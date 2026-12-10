@@ -23,12 +23,13 @@ export const sendMsg = async (
   fileInfo?: any,
   file?: string,
   parentId?: string,
-  threadRootId?: string
+  threadRootId?: string,
+  researchPaperMode?: boolean
 ) => {
   const res = await fetchWithRefresh(`${BASE_URL}/chats/${chatId}/msgs`, {
     method: 'POST',
     headers: authHeader(),
-    body: JSON.stringify({ content, model, fileInfo, file, parentId, threadRootId }),
+    body: JSON.stringify({ content, model, fileInfo, file, parentId, threadRootId, researchPaperMode: Boolean(researchPaperMode) }),
     signal,
   })
 
@@ -143,11 +144,12 @@ export const branchMsg = async (
   onReasoning?: (reasoning: string) => void,
   fileInfo?: any,
   file?: string,
+  researchPaperMode?: boolean,
 ) => {
   const res = await fetchWithRefresh(`${BASE_URL}/chats/${chatId}/msgs/${msgId}/branch`, {
     method: 'POST',
     headers: authHeader(),
-    body: JSON.stringify({ content, model, fileInfo, file }),
+    body: JSON.stringify({ content, model, fileInfo, file, researchPaperMode: Boolean(researchPaperMode) }),
     signal,
   })
 

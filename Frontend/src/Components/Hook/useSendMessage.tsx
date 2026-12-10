@@ -58,6 +58,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
   const loading = isLoading(chatId)
 
   const [selectedModel, setSelectedModel] = useState<'small' | 'large' | 'thinking' | 'critiq'>('small')
+  const [researchPaperMode, setResearchPaperMode] = useState(false)
   const [activeTool, setActiveTool] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -262,6 +263,8 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
             status: status as 'running' | 'completed' | 'failed',
             result: toolPayload?.result,
             error: toolPayload?.error,
+            code: typeof toolPayload?.code === 'string' ? toolPayload.code : undefined,
+            urls: Array.isArray(toolPayload?.urls) ? toolPayload.urls : undefined,
           }, customThreadRootId, currentUserMsgId)
         },
 
@@ -301,7 +304,8 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         uploadedFileInfo,
         uploadedFileContent,
         customParentId,
-        customThreadRootId
+        customThreadRootId,
+        selectedModel !== 'small' && researchPaperMode
       )
     } catch (err: any) {
       // Network drops (internet disconnect) throw TypeError/NetworkError — treat
@@ -427,6 +431,8 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
             id: toolId, name: toolName,
             status: status as 'running' | 'completed' | 'failed',
             result: toolPayload?.result, error: toolPayload?.error,
+            code: typeof toolPayload?.code === 'string' ? toolPayload.code : undefined,
+            urls: Array.isArray(toolPayload?.urls) ? toolPayload.urls : undefined,
           }, threadRootId, currentUserMsgId)
         },
 
@@ -458,6 +464,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
 
         uploadedFileInfo,
         uploadedFileContent,
+        selectedModel !== 'small' && researchPaperMode
       )
     } catch (err: any) {
       const isNetworkError = err.name === 'TypeError' || err.name === 'NetworkError' || err.message === 'Failed to fetch'
@@ -833,7 +840,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
     input, setInput, sendMessage, branchMessage, stopGeneration, handleFileUpload, loading, uploading, 
     pendingFile, previewUrl, clearStaging, handleSendAction, handleKeyDown, pendingCode, setCodeContext,
     handlePaste, handleTextPaste, countTokens, onFileSelect, formatFileSize, getFileIcon, formatTime,
-    activeTool, setActiveTool, errorMessage, setErrorMessage, selectedModel, setSelectedModel, clearError,
+    activeTool, setActiveTool, errorMessage, setErrorMessage, selectedModel, setSelectedModel, researchPaperMode, setResearchPaperMode, clearError,
     vectorDBAvailable, handleDragOver, handleDragLeave, handleDrop, inputContainerRef
   }
 }

@@ -17,7 +17,7 @@ const LogsTab = ({ onExpired }: Props) => {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [actionFilter, setActionFilter] = useState('')
-  const [userIdFilter, setUserIdFilter] = useState('')
+  const [usernameFilter, setUsernameFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   
@@ -39,7 +39,7 @@ const LogsTab = ({ onExpired }: Props) => {
     setLoading(true)
     setError('')
     try {
-      const data = await getAdminLogs(search, statusFilter, actionFilter, page, PAGE_SIZE, userIdFilter)
+      const data = await getAdminLogs(search, statusFilter, actionFilter, page, PAGE_SIZE, usernameFilter)
       setLogs(data.logs)
       setTotal(data.total)
     } catch (err: any) {
@@ -56,7 +56,7 @@ const LogsTab = ({ onExpired }: Props) => {
     } finally {
       setLoading(false)
     }
-  }, [search, statusFilter, actionFilter, userIdFilter, page, onExpired])
+  }, [search, statusFilter, actionFilter, usernameFilter, page, onExpired])
 
   useEffect(() => {
     fetchLogs()
@@ -150,14 +150,14 @@ const LogsTab = ({ onExpired }: Props) => {
           />
         </div>
 
-        {/* User ID filter */}
+        {/* Username filter */}
         <div className="relative">
           <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none" size={13} />
           <input
             type="text"
-            placeholder="Filter by userId…"
-            value={userIdFilter}
-            onChange={(e) => { setUserIdFilter(e.target.value); setPage(1) }}
+            placeholder="Filter by username…"
+            value={usernameFilter}
+            onChange={(e) => { setUsernameFilter(e.target.value); setPage(1) }}
             className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:focus:ring-indigo-500/40 focus:border-indigo-500 transition"
           />
         </div>

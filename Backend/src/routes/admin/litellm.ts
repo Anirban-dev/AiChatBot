@@ -3,6 +3,7 @@ import { adminAuthMiddleware, AdminRequest } from '../../middleware/auth'
 import { midLimiter } from '../../utils/ratelimitHelper'
 import { LlmLog } from '../../models/llmLog'
 import { PipelineStage } from 'mongoose';
+import { resolveUserFilter } from '../../utils/userFilter'
 
 const router = Router()
 router.use(adminAuthMiddleware)
@@ -164,7 +165,11 @@ router.get('/events', midLimiter, async (req: AdminRequest, res: Response) => {
       const m = String(req.query.model)
       query.$or = [{ model: m }, { virtual_model: m }, { tool_name: m }]
     }
-    if (req.query.userId)      query.userId        = req.query.userId
+    const userFilter = await resolveUserFilter(
+      req.query.userId as string | undefined,
+      req.query.username as string | undefined,
+    )
+    if (userFilter !== undefined) query.userId = userFilter
     if (req.query.chatId)      query.chatId        = req.query.chatId
     if (req.query.status_code) query['error_details.status_code'] = parseInt(req.query.status_code as string)
 
@@ -201,9 +206,18 @@ router.get('/user-logs', midLimiter, async (req: AdminRequest, res: Response) =>
     const sinceHours = parseInt(req.query.since_hours as string) || 168  // 7 days default
     const since      = new Date(Date.now() - sinceHours * 3_600_000)
     const limit      = parseInt(req.query.limit as string) || 50
+    const userFilter = await resolveUserFilter(
+      req.query.userId as string | undefined,
+      req.query.username as string | undefined,
+    )
+
+    const matchStage: Record<string, any> = {
+      timestamp: { $gte: since },
+      userId: userFilter !== undefined ? userFilter : { $exists: true, $ne: null },
+    }
 
     const pipeline: PipelineStage[] = [
-      { $match: { timestamp: { $gte: since }, userId: { $exists: true, $ne: null } } },
+      { $match: matchStage },
       {
         $group: {
           _id:               '$userId',
@@ -264,11 +278,16 @@ router.delete('/events/:id', midLimiter, async (req: AdminRequest, res: Response
 // ── DELETE /api/admin/llm/events ─────────────────────────────────────────────
 router.delete('/events', midLimiter, async (req: AdminRequest, res: Response) => {
   try {
-    const { type, tier, model } = req.query
+    const { type, tier, model, userId, username } = req.query
     const query: any = {}
     if (type)  query.type          = type
     if (tier)  query.virtual_model = tier
     if (model) query.model         = model
+    const userFilter = await resolveUserFilter(
+      userId as string | undefined,
+      username as string | undefined,
+    )
+    if (userFilter !== undefined) query.userId = userFilter
 
     const result = await LlmLog.deleteMany(query)
     res.json({ success: true, message: `${result.deletedCount} LLM log entries cleared successfully` })
@@ -282,12 +301,16 @@ router.delete('/events', midLimiter, async (req: AdminRequest, res: Response) =>
 router.get('/tool-calls', midLimiter, async (req: AdminRequest, res: Response) => {
   try {
     const limit      = parseInt(req.query.limit as string) || 50
-    const { tool_name, tool_status, userId, chatId } = req.query
+    const { tool_name, tool_status, userId, username, chatId } = req.query
 
     const query: any = { type: 'tool_call' }
     if (tool_name)  query.tool_name  = String(tool_name)
     if (tool_status) query.tool_status = String(tool_status)
-    if (userId)     query.userId     = userId
+    const userFilter = await resolveUserFilter(
+      userId as string | undefined,
+      username as string | undefined,
+    )
+    if (userFilter !== undefined) query.userId = userFilter
     if (chatId)     query.chatId     = chatId
 
     const toolCalls = await LlmLog.find(query)
@@ -319,11 +342,15 @@ router.delete('/tool-calls/:id', midLimiter, async (req: AdminRequest<{ id: stri
 // ── DELETE /api/admin/llm/tool-calls ─────────────────────────────────────────
 router.delete('/tool-calls', midLimiter, async (req: AdminRequest, res: Response) => {
   try {
-    const { tool_name, tool_status, userId } = req.query
+    const { tool_name, tool_status, userId, username } = req.query
     const query: any = { type: 'tool_call' }
     if (tool_name)   query.tool_name   = String(tool_name)
     if (tool_status) query.tool_status = String(tool_status)
-    if (userId)      query.userId      = userId
+    const userFilter = await resolveUserFilter(
+      userId as string | undefined,
+      username as string | undefined,
+    )
+    if (userFilter !== undefined) query.userId = userFilter
     const result = await LlmLog.deleteMany(query)
     res.json({ success: true, message: `${result.deletedCount} tool call logs cleared successfully` })
   } catch (err: any) {

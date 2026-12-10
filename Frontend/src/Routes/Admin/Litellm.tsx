@@ -114,7 +114,8 @@ const LLMTab = ({ onExpired }: Props) => {
       await clearAllLLMEvents({
         type: typeFilter || undefined,
         tier: tierFilter || undefined,
-        model: modelFilter || undefined
+        model: modelFilter || undefined,
+        username: llmUserFilter || undefined,
       })
       setEvents([])
     } catch (err: any) {
@@ -137,7 +138,7 @@ const LLMTab = ({ onExpired }: Props) => {
       await clearAllToolCallLogs({
         tool_name: toolNameFilter || undefined,
         tool_status: toolStatusFilter || undefined,
-        userId: toolUserFilter || undefined,
+        username: toolUserFilter || undefined,
       })
       setToolLogs([])
     } catch (err: any) {

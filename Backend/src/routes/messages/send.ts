@@ -26,13 +26,14 @@ router.get('/', midLimiter, async (req: Request<{ chatId: string }>, res: Respon
 
 // ─── POST: send a message and stream the AI response ─────────────────────────
 router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: Response) => {
-  const { content, model = 'small', fileInfo, file, parentId, threadRootId } = req.body
+  const { content, model = 'small', fileInfo, file, parentId, threadRootId, researchPaperMode = false } = req.body
   const { chatId } = req.params
 
   if (!content && !file) return res.status(400).json({ error: 'Content is required' })
 
   const validTiers = ['small', 'large', 'thinking', 'critiq'] as const
   const targetTier: 'small' | 'large' | 'thinking' | 'critiq' = validTiers.includes(model) ? model : 'small'
+  const researchPapersOnly = targetTier !== 'small' && Boolean(researchPaperMode)
 
   const userTier  = (req as any).userTier ?? 'free'
   const userId    = req.userId!
@@ -279,6 +280,7 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
         file,
         chat_id: chatId,
         mode: targetTier,
+        research_paper_mode: researchPapersOnly,
         activePath: previousMessages.map(m => ({
           role: m.role,
           content: m.content,
@@ -393,12 +395,24 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
           const toolStatus = toolPayload.status ?? 'running'
           const toolResult = toolPayload.result ?? ''
           const toolError = toolPayload.error ?? ''
-
           const existingIdx = activeToolCalls.findIndex((item: any) => item.id === toolId)
+          const prev = existingIdx > -1 ? activeToolCalls[existingIdx] : undefined
+          const toolCode = typeof toolPayload.code === 'string' ? toolPayload.code : prev?.code
+          const toolUrls = Array.isArray(toolPayload.urls) ? toolPayload.urls : prev?.urls
+
+          const entry = {
+            id: toolId,
+            name: toolName,
+            status: toolStatus,
+            result: toolResult,
+            error: toolError,
+            ...(toolCode !== undefined ? { code: toolCode } : {}),
+            ...(toolUrls !== undefined ? { urls: toolUrls } : {}),
+          }
           if (existingIdx > -1) {
-            activeToolCalls[existingIdx] = { id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError }
+            activeToolCalls[existingIdx] = entry
           } else {
-            activeToolCalls.push({ id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError })
+            activeToolCalls.push(entry)
           }
 
           audit('AI_TOOL_CALL', toolStatus === 'failed' ? 'failed' : 'success', {
@@ -418,7 +432,7 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
               virtual_model: 'tool',
               tool_name: toolName,
               tool_status: toolStatus,
-              tool_args: tc?.function?.arguments || '',
+              tool_args: tc?.function?.arguments || (toolCode ? JSON.stringify({ code: toolCode }) : ''),
               tool_result: toolStatus === 'completed' ? toolResult : undefined,
               error: toolStatus === 'completed' ? toolResult : toolError,
               latency_ms: toolLatencyMs,
@@ -428,7 +442,15 @@ router.post('/', midLimiter, async (req: AuthRequest<{ chatId: string }>, res: R
             toolStartedAt[toolId] = Date.now()
           }
 
-          res.write(`event: tool\ndata: ${JSON.stringify({ tool: toolName, id: toolId, status: toolStatus, result: toolResult, error: toolError })}\n\n`)
+          res.write(`event: tool\ndata: ${JSON.stringify({
+            tool: toolName,
+            id: toolId,
+            status: toolStatus,
+            result: toolResult,
+            error: toolError,
+            ...(toolCode !== undefined ? { code: toolCode } : {}),
+            ...(toolUrls !== undefined ? { urls: toolUrls } : {}),
+          })}\n\n`)
         } catch (e) {
           console.error('Failed to parse tool call payload:', e)
         }

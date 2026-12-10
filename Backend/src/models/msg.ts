@@ -15,6 +15,8 @@ export interface ToolCall {
   status: 'running' | 'completed' | 'failed'
   result?: string
   error?: string
+  code?: string
+  urls?: string[]
 }
 
 export interface MessageDocument extends Document {
@@ -74,6 +76,8 @@ const MessageSchema = new Schema<MessageDocument>(
       },
       result: String,
       error: String,
+      code: String,
+      urls: [String],
     }],
     parentId: {
       type: Schema.Types.ObjectId,

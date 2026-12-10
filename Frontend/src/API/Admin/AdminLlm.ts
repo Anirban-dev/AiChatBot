@@ -93,7 +93,7 @@ export const getLLMEvents = async (
   tier = '',
   model = '',
   status_code: number | null = null,
-  userId = '',
+  username = '',
   limit = 100
 ): Promise<LLMEventsResponse> => {
   const qs = new URLSearchParams({
@@ -102,7 +102,7 @@ export const getLLMEvents = async (
     ...(tier        && { tier }),
     ...(model       && { model }),
     ...(status_code && { status_code: String(status_code) }),
-    ...(userId      && { userId }),
+    ...(username    && { username }),
     limit: String(limit),
   })
   const res = await api.get(`/admin/llm/events?${qs}`)
@@ -115,7 +115,7 @@ export const deleteLLMEvent = async (eventId: string): Promise<any> => {
 }
 
 export const clearAllLLMEvents = async (
-  filters: { type?: string; tier?: string; model?: string } = {}
+  filters: { type?: string; tier?: string; model?: string; username?: string } = {}
 ): Promise<any> => {
   const res = await api.delete('/admin/llm/events', { params: filters })
   return res.data
@@ -127,6 +127,7 @@ export const getAgentToolCalls = async (
     tool_name?: string
     tool_status?: 'running' | 'completed' | 'failed' | ''
     userId?: string
+    username?: string
     chatId?: string
     limit?: number
   } = {}
@@ -150,7 +151,7 @@ export const deleteToolCallLog = async (id: string): Promise<any> => {
 
 /** Bulk clear tool call logs with optional filters */
 export const clearAllToolCallLogs = async (
-  filters: { tool_name?: string; tool_status?: string; userId?: string } = {}
+  filters: { tool_name?: string; tool_status?: string; userId?: string; username?: string } = {}
 ): Promise<any> => {
   const res = await api.delete('/admin/llm/tool-calls', { params: filters })
   return res.data

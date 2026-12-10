@@ -80,7 +80,7 @@ async function buildThreadBranchContext(
 //
 router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: string; msgId: string }>, res: Response) => {
   const { msgId } = req.params
-  const { content, model = 'small', fileInfo, file } = req.body
+  const { content, model = 'small', fileInfo, file, researchPaperMode = false } = req.body
   const chatId = req.params.chatId
   const userId = req.userId!
 
@@ -88,6 +88,7 @@ router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: stri
 
   const validTiers = ['small', 'large', 'thinking', 'critiq']
   const targetTier = validTiers.includes(model) ? model : 'small'
+  const researchPapersOnly = targetTier !== 'small' && Boolean(researchPaperMode)
 
   try {
     // Chat ownership was already verified by requireChatParam in the parent router.
@@ -142,6 +143,7 @@ router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: stri
         file,
         chat_id: chatId,
         mode: targetTier,
+        research_paper_mode: researchPapersOnly,
         activePath: previousMessages.map((m: any) => ({
           role: m.role,
           content: m.content,
@@ -209,15 +211,34 @@ router.post('/:msgId/branch', midLimiter, async (req: AuthRequest<{ chatId: stri
             const toolStatus = toolPayload.status ?? 'running'
             const toolResult = toolPayload.result ?? ''
             const toolError = toolPayload.error ?? ''
-
             const existingIdx = activeToolCalls.findIndex((item: any) => item.id === toolId)
-            const entry = { id: toolId, name: toolName, status: toolStatus, result: toolResult, error: toolError }
+            const prev = existingIdx > -1 ? activeToolCalls[existingIdx] : undefined
+            const toolCode = typeof toolPayload.code === 'string' ? toolPayload.code : prev?.code
+            const toolUrls = Array.isArray(toolPayload.urls) ? toolPayload.urls : prev?.urls
+
+            const entry = {
+              id: toolId,
+              name: toolName,
+              status: toolStatus,
+              result: toolResult,
+              error: toolError,
+              ...(toolCode !== undefined ? { code: toolCode } : {}),
+              ...(toolUrls !== undefined ? { urls: toolUrls } : {}),
+            }
             if (existingIdx > -1) {
               activeToolCalls[existingIdx] = entry
             } else {
               activeToolCalls.push(entry)
             }
-            res.write(`event: tool\ndata: ${JSON.stringify({ tool: toolName, id: toolId, status: toolStatus, result: toolResult, error: toolError })}\n\n`)
+            res.write(`event: tool\ndata: ${JSON.stringify({
+              tool: toolName,
+              id: toolId,
+              status: toolStatus,
+              result: toolResult,
+              error: toolError,
+              ...(toolCode !== undefined ? { code: toolCode } : {}),
+              ...(toolUrls !== undefined ? { urls: toolUrls } : {}),
+            })}\n\n`)
           } catch (e) {
             console.error('Failed to parse tool call payload (branch):', e)
           }

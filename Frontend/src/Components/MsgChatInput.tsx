@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react'
-import { Send, Square, Paperclip, X, AlertTriangle, Cpu, Image, FileText, Camera, Code, Mic, Loader2 } from 'lucide-react'
+import { Send, Square, Paperclip, X, AlertTriangle, Cpu, Image, FileText, Camera, Code, Mic, Loader2, GraduationCap } from 'lucide-react'
 import { ModelSelector } from './ModelSelector'
 import { transcribeAudio, getSpeechStatus } from '../API/Speech'
 
@@ -12,6 +12,8 @@ interface MsgChatInputProps {
   clearError: (() => void) | undefined
   selectedModel: string
   setSelectedModel: (model: 'small' | 'large' | 'thinking' | 'critiq') => void
+  researchPaperMode?: boolean
+  onToggleResearchPaperMode?: () => void
   pendingFile: File | null
   previewUrl: string | null
   pendingCode: { name: string; content: string } | null
@@ -43,6 +45,8 @@ export const MsgChatInput = ({
   clearError,
   selectedModel,
   setSelectedModel,
+  researchPaperMode = false,
+  onToggleResearchPaperMode,
   pendingFile,
   previewUrl,
   pendingCode,
@@ -550,6 +554,28 @@ export const MsgChatInput = ({
 
           {/* Combined Tier Selector & Action Trigger Wrapper Group */}
           <div className="flex items-center gap-2 shrink-0 mb-0.5">
+            {selectedModel !== 'small' && onToggleResearchPaperMode && (
+              <button
+                type="button"
+                onClick={onToggleResearchPaperMode}
+                disabled={loading || uploading}
+                aria-pressed={researchPaperMode}
+                title={
+                  researchPaperMode
+                    ? 'Research Paper Mode ON: SearXNG searches only academic research papers'
+                    : 'Research Paper Mode OFF: click to restrict SearXNG to research papers only'
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-xs sm:text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  researchPaperMode
+                    ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-400 dark:border-indigo-500/60 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                    : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
+                }`}
+              >
+                <GraduationCap size={13} />
+                <span className="hidden sm:inline">Papers</span>
+              </button>
+            )}
+
             <ModelSelector
               value={selectedModel || 'small'}
               onChange={setSelectedModel}

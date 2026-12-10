@@ -460,6 +460,8 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
           clearError={sendHook.clearError}
           selectedModel={sendHook.selectedModel}
           setSelectedModel={sendHook.setSelectedModel}
+          researchPaperMode={sendHook.researchPaperMode}
+          onToggleResearchPaperMode={() => sendHook.setResearchPaperMode(prev => !prev)}
           pendingFile={sendHook.pendingFile}
           previewUrl={sendHook.previewUrl}
           pendingCode={sendHook.pendingCode}

@@ -23,6 +23,7 @@ from services import session_state as ss
 from state import active_streams, StreamState
 from services import tool_manager
 from services.tool_guard import ToolExecutionGuard
+from tools.web_search import set_research_paper_mode, reset_research_paper_mode
 from lib.mongodb import chat_logs
 from routes.critiq import run_critiq
 
@@ -48,16 +49,11 @@ def build_thinking_kwargs(mode: str, enable_thinking: bool) -> dict:
 def build_tool_schemas(mode: str, include_vector_db: bool) -> list[dict]:
     """Tool schemas offered to the model for this request.
 
-    The `small` fast tier gets only `run_python`, so math stays verified
-    without turning on the slower search/scrape/vector tool loop. All
-    tool-capable tiers get their normal toolset.
+    The `small` fast tier does not support tool calling and receives no tools.
+    All tool-capable tiers get their normal toolset.
     """
     if mode == "small":
-        return [
-            schema
-            for schema in tool_manager.get_schemas("large", include_vector_db=False)
-            if schema.get("function", {}).get("name") == "run_python"
-        ]
+        return []
     return tool_manager.get_schemas(mode, include_vector_db=include_vector_db)
 
 
@@ -97,6 +93,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
         active_path     = body.get("activePath", [])
         enable_thinking = body.get("enable_thinking", False)
         mode            = body.get("mode", "small")
+        research_paper_mode = bool(body.get("research_paper_mode", False)) and mode != "small"
 
         user_text       = body.get("text", "")
         file_info       = body.get("fileInfo")
@@ -138,6 +135,13 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
             system += (
                 "\n\n━━━ MODE DIRECTIVE: NATIVE REASONING ━━━\n"
                 "- Use your native thinking capabilities to break down logic step-by-step.\n"
+            )
+
+        if research_paper_mode:
+            system += (
+                "\n\n━━━ RESEARCH PAPER MODE ━━━\n"
+                "- Research Paper Mode is ACTIVE: `web_search` is restricted to SearXNG's `science` category (academic & scientific research papers only).\n"
+                "- Formulate concise academic search queries (paper titles, authors, technical terms) to find peer-reviewed or preprint research papers.\n"
             )
 
         def format_message_content(role: str, content: str, text: str = None, file_info: dict = None):
@@ -225,6 +229,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
         ttft_logged      = False
         total_tokens     = 0
         tool_calls_count = 0
+        paper_token      = set_research_paper_mode(research_paper_mode)
 
         try:
             state = StreamState()
@@ -256,7 +261,9 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                     yield sse_chunk
                 return
 
-            # ── ALL MODES: stream and run tool calls (small gets run_python only) ──
+            # ── ALL MODES: stream and run tool calls (small has no tools) ──
+            tool_schemas = build_tool_schemas(mode, vector_db_available)
+            tool_kwargs = {"tools": tool_schemas, "tool_choice": "auto"} if tool_schemas else {}
             tool_guard = ToolExecutionGuard(max_calls_per_tool=3)
             for iteration in range(MAX_ITERATIONS):
                 st = active_streams.get(chat_id)
@@ -268,12 +275,11 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                 stream = await client.chat.completions.create(
                     model=target_model,
                     messages=messages,
-                    tools=build_tool_schemas(mode, vector_db_available),
-                    tool_choice="auto",
                     stream=True,
                     user_id=user_id,
                     chat_id=chat_id,
                     mode=mode,
+                    **tool_kwargs,
                     **thinking_kwargs,
                 )
                 state.raw_stream = stream._raw_stream
@@ -457,12 +463,15 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
 
                 # 1. Inform Node.js that tools are running (Triggers MongoDB log)
                 for tc in tool_calls:
+                    func_name = tc["function"]["name"]
+                    code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
                     tool_payload = {
                         "tool_call": {
                             "id": tc["id"],
-                            "name": tc["function"]["name"]
+                            "name": func_name,
                         },
-                        "status": "running"
+                        "status": "running",
+                        **({"code": code} if code is not None else {}),
                     }
                     yield f"data: {json.dumps(tool_payload)}\n\n"
 
@@ -492,14 +501,23 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
 
                 for tc, (result, is_error) in zip(tool_calls, results):
                     # 1. Tell Node.js the tool finished (Updates MongoDB)
+                    func_name = tc["function"]["name"]
+                    code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
+                    urls = (
+                        tool_manager.extract_web_search_urls(result)
+                        if func_name == "web_search" and not is_error
+                        else []
+                    )
                     tool_payload = {
                         "tool_call": {
                             "id": tc["id"],
-                            "name": tc["function"]["name"]
+                            "name": func_name,
                         },
                         "status": "failed" if is_error else "completed",
                         "result": result if not is_error else "",
-                        "error": result if is_error else ""
+                        "error": result if is_error else "",
+                        **({"code": code} if code is not None else {}),
+                        **({"urls": urls} if urls else {}),
                     }
                     yield f"data: {json.dumps(tool_payload)}\n\n"
 
@@ -593,6 +611,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                 except Exception:
                     pass
             active_streams.pop(chat_id, None)
+            reset_research_paper_mode(paper_token)
             concurrency_limit.release()
             _active_stream_count = max(0, _active_stream_count - 1)
 

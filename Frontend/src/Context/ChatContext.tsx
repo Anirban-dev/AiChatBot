@@ -14,6 +14,8 @@ export interface ToolCall {
   status: 'running' | 'completed' | 'failed'
   result?: string
   error?: string
+  code?: string
+  urls?: string[]
 }
 
 export interface Message {
@@ -234,7 +236,12 @@ export const useChatStore = create<ChatState>()(
                   const existingCalls = m.toolCalls || []
                   const tcIdx = existingCalls.findIndex((tc) => tc.id === toolCall.id)
                   const updatedCalls = tcIdx > -1
-                    ? existingCalls.map((tc, i) => i === tcIdx ? toolCall : tc)
+                    ? existingCalls.map((tc, i) => i === tcIdx ? {
+                        ...tc,
+                        ...toolCall,
+                        code: toolCall.code ?? tc.code,
+                        urls: toolCall.urls?.length ? toolCall.urls : tc.urls,
+                      } : tc)
                     : [...existingCalls, toolCall]
                   return { ...m, toolCalls: updatedCalls }
                 }),

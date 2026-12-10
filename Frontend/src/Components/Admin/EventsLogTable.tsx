@@ -125,7 +125,7 @@ export const EventsLogTable = ({
             <User size={11} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
-              placeholder="Filter by user…"
+              placeholder="Filter by username…"
               value={userFilter}
               onChange={e => onUserChange(e.target.value)}
               className={`pl-7 pr-3 py-1.5 border rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition placeholder-slate-400 max-w-40 ${
