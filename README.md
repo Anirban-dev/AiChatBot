@@ -50,6 +50,7 @@ All project documentation lives in [`docs/`](docs/):
 | [`docs/AICALLS.md`](docs/AICALLS.md) | AiCalls service layout, tools, and configuration |
 | [`docs/SANDBOX.md`](docs/SANDBOX.md) | Python sandbox architecture, security model, and dev fallback |
 | [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) | Prometheus, Grafana, and Langfuse setup |
+| [`docs/ADMIN_CONFIG.md`](docs/ADMIN_CONFIG.md) | Two-way YAML configuration (`config/admin/{tiers,ai-providers}.yml`) |
 
 Root-level guides: [`README.md`](README.md) (this file) and [`QUICKSTART.md`](QUICKSTART.md).
 
@@ -103,12 +104,14 @@ Root-level guides: [`README.md`](README.md) (this file) and [`QUICKSTART.md`](QU
    Sign in as an admin, open **Admin → AI APIs**, and add at least one *enabled* provider (API key + base URL).
    > Before any provider is enabled, the chat shows **"AI APIs have not been configured yet."** and sends return a friendly `503` instead of a cryptic litellm failure.
 
-   **Bulk-import providers from a local config file** (optional): paste your keys into the
-   variables at the top of `AiCalls/tests/addapi.py`, then run the importer — it upserts
-   every model into `aiproviders` and reloads the router, mirroring the admin panel:
+   **Declarative configuration via YAML (`config/admin/*.yml`)** (optional): define tiers
+   and AI providers in [`config/admin/`](config/admin/) (`tiers.yml`, `ai-providers.yml`)
+   using `${ENV_VAR}` placeholders. Changes stay in two-way sync with the Admin Portal UI
+   (auto-applied on startup, auto-exported on UI edits, or synced manually via):
    ```bash
-   uv run --project AiCalls python AiCalls\tests\import_models.py
+   cd Backend && npm run sync:admin
    ```
+   See [`docs/ADMIN_CONFIG.md`](docs/ADMIN_CONFIG.md) for the full schema and examples.
 
 ### Python Sandbox (`run_python`)
 

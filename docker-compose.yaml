@@ -43,6 +43,8 @@ services:
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
       - PROMETHEUS_METRICS_ENABLED=${PROMETHEUS_METRICS_ENABLED:-true}
+    volumes:
+      - ./config/admin:/app/config/admin
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

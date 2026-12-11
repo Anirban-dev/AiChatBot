@@ -1,0 +1,13 @@
+# Subscription & Rate-Limit Tiers (auto-synced with Admin Portal UI)
+# Full schema & examples: docs/ADMIN_CONFIG.md
+tiers: []
+  # - name: pro
+  #   models:
+  #     small:    { rpm: 60, tpm: 80000, period: hourly }
+  #     large:    { rpm: 20, tpm: 30000, period: hourly }
+  #     thinking: { rpm: 10, tpm: 20000, period: hourly }
+  #     critiq:   { rpm: 10, tpm: 20000, period: hourly }
+  #   uploads:
+  #     image: { max: 20, windowSec: 3600,  label: image, period: hourly }
+  #     video: { max: 2,  windowSec: 86400, label: video, period: daily }
+  #     other: { max: 10, windowSec: 3600,  label: file,  period: hourly }

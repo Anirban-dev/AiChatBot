@@ -6,6 +6,7 @@ import { adminAuthMiddleware, AdminRequest } from '../../middleware/auth'
 import { writeLog } from '../../utils/logger'
 import { midLimiter } from '../../utils/ratelimitHelper'
 import { redis } from '../../utils/redis'
+import { exportTiersToYaml } from '../../services/adminConfigSync'
 
 const router = Router()
 router.use(adminAuthMiddleware)
@@ -63,6 +64,7 @@ router.post('/', midLimiter, async (req: AdminRequest, res: Response) => {
     if (existing) return res.status(409).json({ error: `Tier "${slug}" already exists.` })
 
     const tier = await TierConfig.create({ name: slug, models, uploads })
+    await exportTiersToYaml()
 
     await writeLog({
       action:    'CREATE_TIER',
@@ -119,6 +121,7 @@ router.put('/:name', midLimiter, async (req: AdminRequest & { params: { name: st
     }
 
     await tier.save()
+    await exportTiersToYaml()
 
     // Bust all cached user limits so they pick up the new tier defaults
     const keys = await redis.keys('tier_config:*')
@@ -170,6 +173,7 @@ router.delete('/:name', midLimiter, async (req: AdminRequest & { params: { name:
     // Bust tier cache
     const keys = await redis.keys('tier_config:*')
     if (keys.length > 0) await redis.del(...keys)
+    await exportTiersToYaml()
 
     await writeLog({
       action:    'DELETE_TIER',

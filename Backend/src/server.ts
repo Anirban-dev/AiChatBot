@@ -30,6 +30,17 @@ const startServer = async () => {
       console.log('[Tier Seed] "free" tier created in DB.');
     }
 
+    // ── Sync declarative admin config from config/admin/*.yml (if present) ────
+    const { syncAdminConfig } = await import('./services/adminConfigSync');
+    const adminSync = await syncAdminConfig();
+    if (adminSync.configDir && adminSync.filesLoaded.length > 0) {
+      console.log(
+        `[AdminConfig] Synced ${adminSync.configDir} — tiers(+${adminSync.tiers.created}/~${adminSync.tiers.updated}), providers(+${adminSync.aiProviders.created}/~${adminSync.aiProviders.updated})`
+      );
+      for (const w of adminSync.warnings) console.warn(`[AdminConfig][WARN] ${w}`);
+      for (const e of adminSync.errors) console.error(`[AdminConfig][ERROR] ${e}`);
+    }
+
     app.listen(PORT, "0.0.0.0", () => {
       console.log(`Server running on port ${PORT}`);
     });
