@@ -1,17 +1,19 @@
-// backend/scripts/makeAdmin.ts
+// scripts/makeAdmin.ts
+// Promote an existing user to admin by email.
+// Usage (from repo root): cd Backend && npx tsx ../scripts/makeAdmin.ts user@example.com
 import mongoose from 'mongoose'
 import path from 'path'
 import dotenv from 'dotenv'
 
-dotenv.config({ path: path.join(__dirname, '../../../.env') })
+dotenv.config({ path: path.join(__dirname, '../.env') })
 
-import { User } from '../models/user'
+import { User } from '../Backend/src/models/user'
 
 const email = process.argv[2]
 
 if (!email) {
   console.error('\x1b[31m%s\x1b[0m', '❌ Error: Please provide a user email.')
-  console.log('Usage: npx tsx scripts/makeAdmin.ts user@example.com\n')
+  console.log('Usage: cd Backend && npx tsx ../scripts/makeAdmin.ts user@example.com\n')
   process.exit(1)
 }
 
@@ -39,11 +41,7 @@ async function makeAdmin() {
     console.log(`👤 Found: ${user.name || 'N/A'} (${user.email})`)
     console.log(`   Current role: ${user.role}`)
 
-    // Only set fields your REAL schema actually defines.
-    // If your model uses only `role`, remove the isAdmin line.
     user.role = 'admin'
-    // user.isAdmin = true  // ← uncomment only if your real User schema has this field
-
     await user.save()
 
     console.log('\n\x1b[32m%s\x1b[0m', `🚀 ${user.email} promoted to admin!`)

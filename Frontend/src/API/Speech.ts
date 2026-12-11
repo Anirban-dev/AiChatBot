@@ -13,3 +13,8 @@ export const transcribeAudio = async (blob: Blob, signal?: AbortSignal): Promise
   const response = await api.post(`/speech/stt`, formData, { signal })
   return (response.data?.text || '').trim()
 }
+
+export const refineTranscript = async (text: string, signal?: AbortSignal): Promise<string> => {
+  const response = await api.post(`/speech/refine`, { text }, { signal })
+  return (response.data?.text || text).trim()
+}

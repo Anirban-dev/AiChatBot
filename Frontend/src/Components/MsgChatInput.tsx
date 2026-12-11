@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react'
 import { Send, Square, Paperclip, X, AlertTriangle, Cpu, Image, FileText, Camera, Code, Mic, Loader2, GraduationCap } from 'lucide-react'
 import { ModelSelector } from './ModelSelector'
-import { transcribeAudio, getSpeechStatus } from '../API/Speech'
+import { transcribeAudio, getSpeechStatus, refineTranscript } from '../API/Speech'
 
 interface SpeechResult {
   transcript: string
@@ -119,6 +119,7 @@ export const MsgChatInput = ({
   const [fileAcceptType, setFileAcceptType] = useState<string>('.*')
   const [isRecording, setIsRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
+  const [refining, setRefining] = useState(false)
   // Live interim transcript shown while speaking
   const [interimText, setInterimText] = useState<string>('')
   // Animated audio level bars (0–1 per bar)
@@ -140,6 +141,9 @@ export const MsgChatInput = ({
   const removeEditFile = (index: number) => {
     setEditingFileInputs(prev => prev.filter((_, i) => i !== index))
   }
+
+  const speechBusy = isRecording || transcribing || refining
+  const voiceDetected = isRecording && (interimText.trim().length > 0 || audioLevels.some(level => level > 0.18))
 
   // Auto-resize message text box console
   useEffect(() => {
@@ -335,11 +339,23 @@ export const MsgChatInput = ({
   const sendToStt = async (blob: Blob) => {
     setTranscribing(true)
     try {
-      const text = await transcribeAudio(blob)
-      if (text) {
-        setInput(input.trim() ? `${input.trim()} ${text}` : text)
-        textareaRef.current?.focus()
+      const rawText = (await transcribeAudio(blob)).trim()
+      if (!rawText) return
+
+      // Clean up the transcript with the fast text LLM (small/summary) so the
+      // user gets a ready-to-send prompt. Falls back to the raw transcript.
+      setTranscribing(false)
+      setRefining(true)
+      let finalText = rawText
+      try {
+        finalText = (await refineTranscript(rawText)).trim() || rawText
+      } catch (refineErr) {
+        console.warn('Transcript refine failed, using raw transcript', refineErr)
+        finalText = rawText
       }
+
+      setInput(input.trim() ? `${input.trim()} ${finalText}` : finalText)
+      textareaRef.current?.focus()
     } catch (err) {
       console.error('Speech-to-text failed', err)
       if (setErrorMessage) {
@@ -349,6 +365,7 @@ export const MsgChatInput = ({
       }
     } finally {
       setTranscribing(false)
+      setRefining(false)
     }
   }
 
@@ -363,84 +380,66 @@ export const MsgChatInput = ({
       <div className="relative max-w-4xl mx-auto">
 
         {/* ── Voice Recording Overlay ───────────────────────────────────────── */}
-        {(isRecording || transcribing) && (
+        {speechBusy && (
           <div className="absolute bottom-full left-0 right-0 mb-2 z-40 animate-in fade-in slide-in-from-bottom-3 duration-200">
             <div
               className="flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg border"
               style={{
                 background: isRecording
-                  ? 'linear-gradient(135deg, rgba(239,68,68,0.08) 0%, rgba(220,38,38,0.04) 100%)'
+                  ? (voiceDetected
+                      ? 'linear-gradient(135deg, rgba(59,130,246,0.10) 0%, rgba(99,102,241,0.06) 100%)'
+                      : 'linear-gradient(135deg, rgba(239,68,68,0.08) 0%, rgba(220,38,38,0.04) 100%)')
                   : 'linear-gradient(135deg, rgba(59,130,246,0.08) 0%, rgba(37,99,235,0.04) 100%)',
-                borderColor: isRecording ? 'rgba(239,68,68,0.25)' : 'rgba(59,130,246,0.25)',
+                borderColor: isRecording
+                  ? (voiceDetected ? 'rgba(99,102,241,0.30)' : 'rgba(239,68,68,0.25)')
+                  : 'rgba(59,130,246,0.25)',
                 backdropFilter: 'blur(12px)',
                 backgroundColor: 'var(--bg-card)',
               }}
             >
-              {/* Pulsing dot */}
               <div className="relative shrink-0">
-                <div className={`h-2.5 w-2.5 rounded-full ${
-                  transcribing ? 'bg-blue-500' : 'bg-red-500'
-                }`} />
-                {isRecording && (
-                  <div className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-60" />
-                )}
+                <div className={`h-2.5 w-2.5 rounded-full ${isRecording ? (voiceDetected ? 'bg-indigo-500' : 'bg-red-500') : 'bg-blue-500'}`} />
+                {isRecording && <div className={`absolute inset-0 rounded-full animate-ping opacity-60 ${voiceDetected ? 'bg-indigo-500' : 'bg-red-500'}`} />}
               </div>
 
-              {/* Waveform bars (only while recording) */}
-              {isRecording && (
-                <div className="flex items-end gap-[3px] h-5 shrink-0">
+              {isRecording ? (
+                <div className="flex items-end gap-[3px] h-6 shrink-0">
                   {audioLevels.map((level, i) => (
-                    <div
-                      key={i}
-                      className="w-1 rounded-full bg-red-500 transition-all duration-75"
-                      style={{ height: `${Math.max(20, level * 100)}%` }}
-                    />
+                    <div key={i} className={`w-1 rounded-full transition-all duration-75 ${voiceDetected ? 'bg-indigo-500' : 'bg-red-400'}`} style={{ height: `${Math.max(18, level * 100)}%` }} />
                   ))}
                 </div>
-              )}
-              {transcribing && (
-                <div className="flex items-end gap-[3px] h-5 shrink-0">
+              ) : (
+                <div className="flex items-end gap-[3px] h-6 shrink-0">
                   {[0.6, 0.9, 0.7, 1, 0.5].map((h, i) => (
-                    <div
-                      key={i}
-                      className="w-1 rounded-full bg-blue-500"
-                      style={{
-                        height: `${h * 100}%`,
-                        animation: `pulse 0.8s ease-in-out ${i * 0.12}s infinite alternate`,
-                      }}
-                    />
+                    <div key={i} className="w-1 rounded-full bg-blue-500" style={{ height: `${h * 100}%`, animation: `pulse 0.8s ease-in-out ${i * 0.12}s infinite alternate` }} />
                   ))}
                 </div>
               )}
 
-              {/* Status text + interim transcript */}
               <div className="flex-1 min-w-0">
-                <p className={`text-xs font-semibold ${
-                  transcribing ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400'
-                }`}>
-                  {transcribing ? 'Processing…' : 'Listening — tap mic to stop'}
+                <p className={`text-xs font-semibold ${isRecording ? (voiceDetected ? 'text-indigo-600 dark:text-indigo-400' : 'text-red-600 dark:text-red-400') : 'text-blue-600 dark:text-blue-400'}`}>
+                  {refining ? 'Cleaning transcript with AI…' : transcribing ? 'Transcribing your voice…' : voiceDetected ? 'Listening…' : 'Speak now — tap mic or Stop when done'}
                 </p>
-                {interimText && (
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5 italic">
-                    &ldquo;{interimText}&rdquo;
-                  </p>
-                )}
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                  {isRecording
+                    ? (interimText ? `"${interimText}"` : 'Voice input is active. The prompt box is locked until you finish.')
+                    : 'Your message will appear in the input box for review before sending.'}
+                </p>
               </div>
 
-              {/* Stop button */}
               {isRecording && (
                 <button
                   onClick={handleMicClick}
-                  className="shrink-0 p-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white transition-colors cursor-pointer"
-                  title="Stop recording"
+                  className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white text-xs font-semibold transition-all shadow-sm hover:shadow-md ${voiceDetected ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-red-600 hover:bg-red-500'}`}
                 >
-                  <Square size={13} fill="white" />
+                  <div className="h-2 w-2 rounded-sm bg-white" />
+                  Stop
                 </button>
               )}
             </div>
           </div>
         )}
-        
+
         {/* File Attachment Upload Preview Box */}
         {previewUrl && (
           <div className="flex items-center gap-3 mb-2.5 p-2 bg-gray-50 dark:bg-gray-800/60 rounded-xl border border-gray-200 dark:border-gray-700/60 w-fit relative group animate-in fade-in slide-in-from-bottom-2 duration-150">
@@ -552,8 +551,8 @@ export const MsgChatInput = ({
           {/* Attachment Actions Selector Menu */}
           <div className="relative" ref={menuRef}>
             <button 
-              onClick={() => !uploading && !errorMessage && setIsMenuOpen(!isMenuOpen)} 
-              disabled={uploading || !!errorMessage} 
+              onClick={() => !uploading && !errorMessage && !speechBusy && setIsMenuOpen(!isMenuOpen)} 
+              disabled={uploading || !!errorMessage || speechBusy} 
               className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 mb-0.5 ${
                 isMenuOpen ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-white' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
               }`} 
@@ -592,8 +591,14 @@ export const MsgChatInput = ({
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={(e) => { handleTextPaste(e); handlePaste(e); }}
-            disabled={!!errorMessage}
-            placeholder={errorMessage ? "Resolve engine block exception to continue..." : "Message…"}
+            disabled={!!errorMessage || speechBusy}
+            placeholder={
+              errorMessage
+                ? "Resolve engine block exception to continue..."
+                : speechBusy
+                  ? (isRecording ? "Listening… prompt will unlock when you stop" : "Processing voice…")
+                  : "Message…"
+            }
             rows={1}
             className="flex-1 bg-transparent resize-none outline-none text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 max-h-40 py-0.5 leading-relaxed disabled:opacity-50"
           />
@@ -608,7 +613,7 @@ export const MsgChatInput = ({
               <button
                 type="button"
                 onClick={onToggleResearchPaperMode}
-                disabled={loading || uploading}
+                disabled={loading || uploading || speechBusy}
                 aria-pressed={researchPaperMode}
                 title={
                   researchPaperMode
@@ -629,24 +634,24 @@ export const MsgChatInput = ({
             <ModelSelector
               value={selectedModel || 'small'}
               onChange={setSelectedModel}
-              disabled={loading || uploading}
+              disabled={loading || uploading || speechBusy}
               size="compact"
             />
 
             {/* Voice → text (ASR) mic button */}
             <button
               onClick={handleMicClick}
-              disabled={transcribing || !!errorMessage}
+              disabled={(transcribing || refining) || !!errorMessage || loading || uploading}
               className={`relative p-1.5 rounded-lg transition-all duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
                 isRecording
                   ? 'bg-red-500 hover:bg-red-600 text-white shadow-md shadow-red-500/30 scale-110'
-                  : transcribing
+                  : (transcribing || refining)
                   ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30'
                   : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
               }`}
-              title={isRecording ? 'Stop recording & transcribe' : transcribing ? 'Processing audio…' : 'Record voice message'}
+              title={isRecording ? 'Stop recording & transcribe' : (transcribing || refining) ? 'Processing voice…' : 'Record voice message'}
             >
-              {transcribing
+              {(transcribing || refining)
                 ? <Loader2 size={15} className="animate-spin" />
                 : <Mic size={15} />
               }
@@ -663,7 +668,7 @@ export const MsgChatInput = ({
             ) : (
               <button 
                 onClick={handleSendAction} 
-                disabled={(!input.trim() && !pendingFile && !pendingCode) || !!errorMessage}
+                disabled={speechBusy || (!input.trim() && !pendingFile && !pendingCode) || !!errorMessage}
                 className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 dark:disabled:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors cursor-pointer"
               >
                 <Send size={15} />

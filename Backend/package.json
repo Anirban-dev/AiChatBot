@@ -41,9 +41,28 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "sync:admin": "tsx src/scripts/syncAdminConfig.ts",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage"
+    "test:coverage": "jest --coverage",
+    "sync:admin": "tsx ../scripts/syncAdminConfig.ts",
+    "sync:admin:dry": "tsx ../scripts/syncAdminConfig.ts --dry-run",
+    "test:models": "node ../scripts/test_models.mjs --all",
+    "test:model": "node ../scripts/test_models.mjs",
+    "test:speech": "node ../scripts/test_speech.mjs",
+    "make:admin": "tsx ../scripts/makeAdmin.ts"
+  },
+  "scriptsInfo": {
+    "dev": "Backend dev server (tsx watch).",
+    "build": "TypeScript build to dist/.",
+    "start": "Run built backend.",
+    "test": "Jest unit tests.",
+    "test:watch": "Jest watch mode.",
+    "test:coverage": "Jest coverage.",
+    "sync:admin": "Apply config/admin YAML to DB + reload AiCalls; exports DB back to YAML. (script: scripts/syncAdminConfig.ts)",
+    "sync:admin:dry": "Validate YAML and show changes only (no DB write/reload/export).",
+    "test:models": "ALL model/provider smoke test through site (admin test-ping; speech also runs real /api/speech/stt).",
+    "test:model": "ONE model/tier smoke test through site. Use: npm run test:model -- --model <name>  OR  --tier <tier>.",
+    "test:speech": "Speech-only smoke test through site.",
+    "make:admin": "Promote existing user to admin. Usage: npm run make:admin -- user@example.com"
   }
 }

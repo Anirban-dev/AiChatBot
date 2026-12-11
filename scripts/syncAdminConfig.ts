@@ -2,7 +2,7 @@ import path from 'path'
 import dotenv from 'dotenv'
 import mongoose from 'mongoose'
 
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') })
+dotenv.config({ path: path.resolve(__dirname, '../.env') })
 dotenv.config()
 
 function parseArgs(argv: string[]): { dryRun: boolean; dir?: string } {
@@ -27,9 +27,9 @@ async function main() {
     process.exit(1)
   }
 
-  const { syncAdminConfig, exportTiersToYaml, exportAiProvidersToYaml } = await import('../services/adminConfigSync')
-  const { TierConfig, FREE_TIER_SEED } = await import('../models/tier')
-  const { redis } = await import('../utils/redis')
+  const { syncAdminConfig, exportTiersToYaml, exportAiProvidersToYaml } = await import('../Backend/src/services/adminConfigSync')
+  const { TierConfig, FREE_TIER_SEED } = await import('../Backend/src/models/tier')
+  const { redis } = await import('../Backend/src/utils/redis')
 
   try {
     await mongoose.connect(mongoUri)

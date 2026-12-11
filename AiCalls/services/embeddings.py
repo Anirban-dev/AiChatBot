@@ -11,7 +11,8 @@ import logging
 
 from langchain_core.embeddings import Embeddings  # type: ignore
 
-from lib.litellm_config import router, _llm_log, get_current_config
+from lib.litellm_config import _llm_log, get_current_config
+from lib import litellm_config
 
 _log = logging.getLogger("embeddings")
 
@@ -52,7 +53,7 @@ class CloudEmbeddings(Embeddings):
             return []
         self._check_configured()
         try:
-            response = await router.aembedding(model=EMBED_TIER, input=texts)
+            response = await litellm_config.router.aembedding(model=EMBED_TIER, input=texts)
         except Exception as e:
             _llm_log.error(f"[Embeddings] Cloud embedding call failed: {e}")
             raise RuntimeError(

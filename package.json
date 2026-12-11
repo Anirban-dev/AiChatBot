@@ -5,21 +5,15 @@
   "scripts": {
     "install": "concurrently \"cd Frontend && npm install\" \"cd Backend && npm install\" \"cd AiCalls && uv sync\"",
     "dev": "concurrently \"cd Frontend && npm run dev\" \"cd Backend && npm run dev\" \"cd AiCalls && uv run main.py --active\"",
-    "server": "concurrently \"cd Frontend && npm run dev\" \"cd Backend && npm run dev\"",
     "ai": "cd AiCalls && uv run main.py --active",
-
-    "build:sandbox": "docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls",
-    "test:sandbox": "uv run --no-sync --project AiCalls python scripts/test_sandbox.py",
-    
-    "test": "npm run test:aicalls && npm run test:backend && npm run test:frontend",
-    "test:aicalls": "cd AiCalls && uv run --group dev pytest",
-    "test:backend": "cd Backend && npm test",
-    "test:frontend": "cd Frontend && npm test",
-    "test:watch:backend": "cd Backend && npm run test:watch",
-    "test:watch:frontend": "cd Frontend && npm run test:watch",
-    "test:coverage": "npm run test:coverage:aicalls && npm run test:coverage:backend && npm run test:coverage:frontend",
-    "test:coverage:aicalls": "cd AiCalls && uv run --group dev pytest --cov=lib --cov=services --cov=tools --cov=utils",
-    "test:coverage:backend": "cd Backend && npm run test:coverage",
-    "test:coverage:frontend": "cd Frontend && npm run test:coverage"
+    "test": "npm run --prefix Backend test && npm run --prefix Frontend test && cd AiCalls && uv run --group dev pytest",
+    "sync:admin": "npm run --prefix Backend sync:admin"
+  },
+  "scriptsInfo": {
+    "install": "Install deps (Frontend npm, Backend npm, AiCalls uv).",
+    "dev": "Run Frontend + Backend + AiCalls in dev mode.",
+    "ai": "Run only AiCalls (FastAPI/uv).",
+    "test": "Run all tests (Backend Jest, Frontend Vitest, AiCalls pytest).",
+    "sync:admin": "Sync config/admin YAML (tiers + AI providers) into MongoDB via Backend."
   }
 }

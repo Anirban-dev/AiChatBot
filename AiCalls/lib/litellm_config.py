@@ -185,8 +185,9 @@ async def _fetch_provider_config() -> dict:
         provider = (doc.get("provider") or "openai").strip().lower()
         # 'custom' means the admin typed the full litellm string (e.g. openai/gpt-4o);
         # if they omitted a prefix but supplied an OpenAI-compatible api_base, default to openai/.
-        if provider and provider != "custom" and provider not in model:
-            params["model"] = f"{provider}/{model}"
+        if provider and provider != "custom":
+            if not model.startswith(f"{provider}/"):
+                params["model"] = f"{provider}/{model}"
         elif provider == "custom" and "/" not in model and doc.get("api_base"):
             params["model"] = f"openai/{model}"
         if doc.get("api_base"):
