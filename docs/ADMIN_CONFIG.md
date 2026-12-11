@@ -4,8 +4,8 @@ Subscription **tiers** and **AI providers** managed in the **Admin Portal** UI a
 
 | File | Manages |
 | :--- | :--- |
-| [`config/admin/tiers.yml`](../config/admin/tiers.yml) | Subscription & rate-limit tiers (`TierConfig` collection) |
-| [`config/admin/ai-providers.yml`](../config/admin/ai-providers.yml) | LLM, vision, speech, and embedding providers (`AiProvider` collection) |
+| `config/admin/tiers.yml` *(git-ignored)* | Subscription & rate-limit tiers (`TierConfig` collection) |
+| `config/admin/ai-providers.yml` *(git-ignored)* | LLM, vision, speech, and embedding providers (`AiProvider` collection) |
 
 ## Two-Way Sync (Code ↔ Admin UI)
 

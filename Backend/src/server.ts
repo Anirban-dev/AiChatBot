@@ -31,7 +31,7 @@ const startServer = async () => {
     }
 
     // ── Sync declarative admin config from config/admin/*.yml (if present) ────
-    const { syncAdminConfig } = await import('./services/adminConfigSync');
+    const { syncAdminConfig, exportTiersToYaml, exportAiProvidersToYaml } = await import('./services/adminConfigSync');
     const adminSync = await syncAdminConfig();
     if (adminSync.configDir && adminSync.filesLoaded.length > 0) {
       console.log(
@@ -39,6 +39,10 @@ const startServer = async () => {
       );
       for (const w of adminSync.warnings) console.warn(`[AdminConfig][WARN] ${w}`);
       for (const e of adminSync.errors) console.error(`[AdminConfig][ERROR] ${e}`);
+    }
+    if (adminSync.errors.length === 0) {
+      await exportTiersToYaml();
+      await exportAiProvidersToYaml();
     }
 
     app.listen(PORT, "0.0.0.0", () => {

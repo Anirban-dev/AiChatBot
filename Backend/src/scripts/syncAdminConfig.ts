@@ -1,9 +1,6 @@
 import path from 'path'
 import dotenv from 'dotenv'
 import mongoose from 'mongoose'
-import { syncAdminConfig } from '../services/adminConfigSync'
-import { TierConfig, FREE_TIER_SEED } from '../models/tier'
-import { redis } from '../utils/redis'
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') })
 dotenv.config()
@@ -29,6 +26,10 @@ async function main() {
     console.error('[AdminConfig] MONGO_URI is not set in environment.')
     process.exit(1)
   }
+
+  const { syncAdminConfig, exportTiersToYaml, exportAiProvidersToYaml } = await import('../services/adminConfigSync')
+  const { TierConfig, FREE_TIER_SEED } = await import('../models/tier')
+  const { redis } = await import('../utils/redis')
 
   try {
     await mongoose.connect(mongoUri)
@@ -62,6 +63,10 @@ async function main() {
 
     if (summary.errors.length > 0) {
       process.exitCode = 1
+    } else if (!dryRun) {
+      await exportTiersToYaml(dir)
+      await exportAiProvidersToYaml(dir)
+      console.log('[AdminConfig] Exported current DB state to tiers.yml and ai-providers.yml.')
     }
   } finally {
     await mongoose.disconnect().catch(() => {})
