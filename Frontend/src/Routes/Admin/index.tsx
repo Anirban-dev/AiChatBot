@@ -9,8 +9,9 @@ import TiersTab from './TiersTab'
 import LogsTab from './LogsTab'
 import LLMTab from './Litellm'
 import AiProvidersTab from './AiProvidersTab'
+import ToolsTab from './ToolsTab'
 
-type Tab = 'overview' | 'users' | 'tiers' | 'logs' | 'llm' | 'ai'
+type Tab = 'overview' | 'users' | 'tiers' | 'logs' | 'llm' | 'ai' | 'tools'
 
 const AdminDashboard = () => {
   const navigate = useNavigate()
@@ -55,6 +56,7 @@ const AdminDashboard = () => {
     { id: 'users',    label: 'Users' },
     { id: 'tiers',    label: 'Tiers' },
     { id: 'ai',       label: 'AI APIs' },
+    { id: 'tools',    label: 'Tools' },
     { id: 'logs',     label: 'Activity Logs' },
     { id: 'llm',      label: 'LLM Logs' }
   ]
@@ -67,7 +69,7 @@ const AdminDashboard = () => {
         <header className="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/90 backdrop-blur-md">
           <div className="max-w-7xl mx-auto px-6 md:px-10 h-16 flex items-center justify-between">
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 shrink-0">
               <button
                 onClick={() => navigate('/')}
                 className="p-2 rounded-lg text-slate-500 hover:text-slate-950 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
@@ -86,13 +88,13 @@ const AdminDashboard = () => {
             </div>
 
             {/* Tab Nav + Theme Toggle + Logout */}
-            <div className="flex items-center gap-3 sm:gap-4">
-              <nav className="hidden sm:flex items-center gap-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+              <nav className="hidden sm:flex items-center gap-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1 overflow-x-auto max-w-full">
                 {TABS.map(t => (
                   <button
                     key={t.id}
                     onClick={() => setTab(t.id)}
-                    className={`px-4 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                    className={`shrink-0 px-3 lg:px-4 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
                       tab === t.id
                         ? 'bg-indigo-600 text-white shadow-md shadow-indigo-900/40'
                         : 'text-slate-500 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-200'
@@ -106,7 +108,7 @@ const AdminDashboard = () => {
               {/* Desktop Theme Toggle Button */}
               <button
                 onClick={() => setDark(!dark)}
-                className="p-2 text-slate-500 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg transition cursor-pointer"
+                className="shrink-0 p-2 text-slate-500 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg transition cursor-pointer"
                 title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
               >
                 {dark ? <Sun size={15} /> : <Moon size={15} />}
@@ -114,7 +116,7 @@ const AdminDashboard = () => {
 
               <button
                 onClick={handleLogout}
-                className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-800 hover:border-rose-500/30 px-3 py-2 rounded-lg transition cursor-pointer"
+                className="shrink-0 flex items-center gap-1.5 text-xs text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-800 hover:border-rose-500/30 px-3 py-2 rounded-lg transition cursor-pointer"
                 title="Log out session"
               >
                 <LogOut size={14} />
@@ -125,12 +127,12 @@ const AdminDashboard = () => {
           </div>
 
           {/* Mobile tab nav */}
-          <div className="sm:hidden flex border-t border-slate-200 dark:border-slate-800">
+          <div className="sm:hidden flex overflow-x-auto border-t border-slate-200 dark:border-slate-800">
             {TABS.map(t => (
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex-1 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                className={`shrink-0 px-3.5 py-2.5 text-xs font-semibold transition cursor-pointer ${
                   tab === t.id
                     ? 'text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-500'
                     : 'text-slate-400 dark:text-slate-500 border-b-2 border-transparent'
@@ -148,6 +150,7 @@ const AdminDashboard = () => {
           {tab === 'users'    && <UsersTab    onExpired={handleExpired} />}
           {tab === 'tiers'    && <TiersTab    onExpired={handleExpired} />}
           {tab === 'ai'       && <AiProvidersTab onExpired={handleExpired} />}
+          {tab === 'tools'    && <ToolsTab    onExpired={handleExpired} />}
           {tab === 'logs'     && <LogsTab     onExpired={handleExpired} />}
           {tab === 'llm'      && <LLMTab      onExpired={handleExpired} />}
         </main>

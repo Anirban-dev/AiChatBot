@@ -1,25 +1,5 @@
 name: chatai
 
-# Dependency-only stack for local development.
-#
-# Starts the supporting services that AiChatBot talks to:
-#   redis, qdrant, mongodb, searxng, crawl4ai
-#
-# It has NO build sections and does NOT start frontend / backend / aicalls.
-# Run the apps themselves on the host:
-#
-#   docker compose -f docker-compose.dev.yaml up -d
-#   npm run dev
-#
-# The ports below are bound to 127.0.0.1, so host processes reach them on
-# localhost. Inside the Compose network the service names resolve as usual.
-#
-# The sandbox dev fallback is NOT enabled here; it is an application setting.
-# Put APP_ENV=development and SANDBOX_DEV_ALLOW_RUNC=1 in .env when running
-# AiCalls in the dev workspace (see docs/SANDBOX.md).
-#
-# NEVER enable SANDBOX_DEV_ALLOW_RUNC in production.
-
 services:
   redis:
     image: redis:7.4.12-alpine

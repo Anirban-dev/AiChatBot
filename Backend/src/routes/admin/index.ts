@@ -5,6 +5,7 @@ import logsRouter from './logs'
 import llmRouter from './litellm'
 import tiersRouter from './tiers'
 import aiProvidersRouter from './aiProviders'
+import toolsRouter from './tools'
 
 const router = Router()
 
@@ -15,5 +16,6 @@ router.use('/logs', logsRouter)         // e.g. GET /api/admin/logs, GET /api/ad
 router.use('/llm', llmRouter)           // e.g. GET /api/admin/llm/status
 router.use('/tiers', tiersRouter)       // e.g. GET/POST /api/admin/tiers, PUT/DELETE /api/admin/tiers/:name
 router.use('/ai-providers', aiProvidersRouter) // e.g. GET/POST /api/admin/ai-providers, PUT/DELETE /:id
+router.use('/tools', toolsRouter)       // e.g. GET /api/admin/tools — live native tool catalog
 
 export default router

@@ -24,6 +24,43 @@ _ALL_TOOLS = (*_BASE_TOOLS, _vector_db_tool)
 _TOOL_MAP = {tool.name: tool for tool in _ALL_TOOLS}
 _VECTOR_DB_MODES = frozenset(("large", "thinking", "critiq"))
 
+# Presentation metadata for the admin catalog. Native tools are compiled into
+# this service — they cannot be created or removed from the UI; only code
+# changes / a redeploy can add a new native tool.
+_NATIVE_TOOL_META: dict[str, dict] = {
+    "web_search": {
+        "category": "Web",
+        "module": "tools/web_search.py",
+        "requires": ["SEARXNG_URL"],
+        "notes": "Searches the self-hosted SearXNG instance.",
+    },
+    "scrape_url": {
+        "category": "Web",
+        "module": "tools/scrap_url.py",
+        "requires": ["CRAWL4AI_URL", "CRAWL4AI_API_TOKEN"],
+        "notes": "Fetches pages through Crawl4AI; handles YouTube transcripts and image description.",
+    },
+    "run_python": {
+        "category": "Compute",
+        "module": "tools/run_python.py",
+        "requires": [],
+        "notes": "Runs code in the hardened offline Docker sandbox (10s limit).",
+    },
+    "vector_db_search": {
+        "category": "Documents",
+        "module": "tools/vector_db_search.py",
+        "requires": ["QDRANT_URL", "Embedding provider (free-embed tier)"],
+        "notes": "Searches only documents uploaded to the current chat.",
+    },
+}
+
+_MODE_LABELS = {
+    "small": "Small",
+    "large": "Large",
+    "thinking": "Thinking",
+    "critiq": "Critiq",
+}
+
 
 def _vector_db_enabled(mode: str) -> bool:
     return mode in _VECTOR_DB_MODES
@@ -57,6 +94,38 @@ def get_schemas(mode: str = 'large', include_vector_db: bool = True) -> list[dic
         include_vector_db: Whether uploaded documents exist/are referenced in the chat
     """
     return list(deepcopy(_schemas_for_mode(mode, include_vector_db)))
+
+
+def get_tool_catalog() -> list[dict]:
+    """Describe every native tool for the admin dashboard.
+
+    The catalog is built from the same LangChain objects the agent actually
+    uses, so names, descriptions and argument schemas cannot drift from the
+    runtime toolset.
+    """
+    catalog: list[dict] = []
+
+    for tool_obj in _ALL_TOOLS:
+        meta = _NATIVE_TOOL_META.get(tool_obj.name, {})
+        schema = convert_to_openai_tool(tool_obj)["function"]
+        modes = ["large", "thinking", "critiq"]
+        requires_documents = tool_obj.name == _vector_db_tool.name
+
+        catalog.append({
+            "name": schema["name"],
+            "description": schema.get("description", ""),
+            "source": "native",
+            "category": meta.get("category", "Other"),
+            "module": meta.get("module", ""),
+            "requires": meta.get("requires", []),
+            "notes": meta.get("notes", ""),
+            "modes": modes,
+            "mode_labels": [_MODE_LABELS[m] for m in modes],
+            "requires_documents": requires_documents,
+            "parameters": schema.get("parameters", {}),
+        })
+
+    return catalog
 
 
 def get_tools(mode: str = 'large', include_vector_db: bool = True) -> dict:

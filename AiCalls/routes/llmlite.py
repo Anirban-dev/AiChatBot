@@ -30,6 +30,25 @@ async def get_model_list():
     return {"models": models, "total": len(models)}
 
 
+# ── GET /agent/tools — live native tool catalog ───────────────────────────────
+@router.get("/agent/tools")
+async def get_tool_catalog():
+    """Return the tools the agent can actually call, with their JSON schemas.
+
+    Native tools are compiled into this service; dynamic tools (MCP / OpenAPI)
+    are not registered here yet.
+    """
+    from tools import registry
+
+    tools = registry.get_tool_catalog()
+    return {
+        "tools": tools,
+        "total": len(tools),
+        "source": "native",
+        "dynamic_tools_supported": False,
+    }
+
+
 # ── POST /agent/ping-model — test single model availability & validity ────────
 @router.post("/agent/ping-model")
 async def ping_model(req: dict = Body(...)):

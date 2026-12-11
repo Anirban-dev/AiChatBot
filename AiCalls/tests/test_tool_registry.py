@@ -41,6 +41,22 @@ def test_schemas_are_openai_function_definitions():
         assert "parameters" in schema["function"]
 
 
+def test_catalog_matches_runtime_tools_and_schemas():
+    catalog = registry.get_tool_catalog()
+
+    assert {tool["name"] for tool in catalog} == set(registry.get_tools("large"))
+    for tool in catalog:
+        assert tool["source"] == "native"
+        assert tool["description"]
+        assert tool["parameters"]["type"] == "object"
+        assert tool["category"]
+        assert tool["modes"] == ["large", "thinking", "critiq"]
+
+    by_name = {tool["name"]: tool for tool in catalog}
+    assert by_name[VECTOR_TOOL]["requires_documents"] is True
+    assert by_name["run_python"]["requires_documents"] is False
+
+
 def test_extract_tool_code_only_handles_run_python():
     assert registry.extract_tool_code(
         "run_python", json.dumps({"code": "print(1)"})
