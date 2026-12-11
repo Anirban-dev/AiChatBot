@@ -10,10 +10,11 @@ Python sandbox used by the `run_python` tool.
 |---|---|
 | `main.py` | FastAPI app entry point |
 | `routes/` | `chat`, `critiq`, `llmlite`, health/metrics |
-| `services/tool_manager.py` | Tool registration and per-mode schemas |
+| `services/vector_store/` | Qdrant client, collections, ingestion, retrieval, diagnostics |
 | `services/python_sandbox.py` | Hardened Docker execution for `run_python` |
-| `services/vector_store.py` | Qdrant collections and document checks |
-| `tools/` | LangChain wrappers: `web_search`, `scrape_url`, `vector_db_search`, `run_python` |
+| `tools/` | LangChain tools: `web_search`, `scrape_url`, `vector_db_search`, `run_python` |
+| `tools/registry.py` | Tool registration and per-mode schemas |
+| `tools/guard.py` | Per-request duplicate/failure/runaway tool guard |
 | `lib/litellm_config.py` | Provider router and structured LLM logging |
 | `Dockerfile` | AiCalls app image (includes the Docker CLI) |
 | `Dockerfile.sandbox` | Minimal stdlib-only image for `run_python` |

@@ -18,7 +18,7 @@ export const authHeader = () => ({
 // ── Helper: refresh access token and retry a fetch call ───────────────────────
 // fetch bypasses the axios interceptor, so we handle 401 manually here.
 export const fetchWithRefresh = async (input: RequestInfo, init: RequestInit): Promise<Response> => {
-  let res = await fetch(input, init)
+  const res = await fetch(input, init)
 
   if (res.status !== 401) return res
 

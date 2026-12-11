@@ -1,22 +1,52 @@
-"""
-Vector DB Search Tool
+"""LLM-facing tool: search the chat's uploaded documents.
 
-This tool searches the uploaded documents in the conversation's vector store.
-Only available for 'large' and above models where vector DB is enabled.
+All Qdrant and embedding logic lives in ``services.vector_store`` because the
+same infrastructure is used by uploads, retrieval, and the admin compatibility
+check. This module only defines the tool schema and formats results for the
+model.
+
+Only offered for `large`, `thinking`, and `critiq` modes, and only when the
+chat actually has indexed documents.
 """
 
-from langchain_core.tools import tool
-from typing import Any, Optional
 import logging
+from typing import Optional
 
-_log = logging.getLogger("vector_db_tool")
+from langchain_core.documents import Document  # type: ignore
+from langchain_core.tools import tool  # type: ignore
+
+from services.vector_store import search as vector_store_search
+
+_log = logging.getLogger("tools.vector_db_search")
+
+_MAX_RESULTS = 2
+_MAX_SNIPPET_CHARS = 350
+
+
+def _format_results(results: list[Document]) -> str:
+    """Render search hits as a compact block for the model's context window."""
+    if not results:
+        return "No relevant documents found in the uploaded files for this chat."
+
+    formatted = [f"Found {len(results)} relevant snippet(s):"]
+    for i, doc in enumerate(results, 1):
+        metadata = doc.metadata or {}
+        content = doc.page_content
+        if len(content) > _MAX_SNIPPET_CHARS:
+            content = content[:_MAX_SNIPPET_CHARS] + "..."
+        formatted.append(
+            f"[{i}] Source: {metadata.get('source', 'Unknown')} | Content:\n{content}"
+        )
+
+    return "\n\n".join(formatted)
+
 
 @tool
 async def vector_db_search(
     query: str,
     chat_id: Optional[str] = None,
     k: int = 4,
-    active_path: Optional[list] = None
+    active_path: Optional[list] = None,
 ) -> str:
     """Search ONLY the user's uploaded documents or files attached to this chat.
 
@@ -37,38 +67,12 @@ async def vector_db_search(
         A formatted string containing the search results
     """
     try:
-        from services.vector_store import search as vector_store_search
-        
-        # Import embeddings for validation
-        from services.embeddings import get_embeddings
-        
-        # Check if embeddings are available
-        embeddings = get_embeddings()
-        
-        # Perform vector search using vector_store for optimized top-2 retrieval
         results = await vector_store_search(
             query=query,
             chat_id=chat_id,
-            k=min(k, 2)
+            k=min(k, _MAX_RESULTS),
         )
-        
-        if not results:
-            return "No relevant documents found in the uploaded files for this chat."
-        
-        # Format results (compact to minimize context window & RAM overhead on CPU)
-        formatted = []
-        formatted.append(f"Found {len(results)} relevant snippet(s):")
-        
-        for i, doc in enumerate(results, 1):
-            metadata = doc.metadata or {}
-            page_content = doc.page_content[:350] + "..." if len(doc.page_content) > 350 else doc.page_content
-            formatted.append(f"[{i}] Source: {metadata.get('source', 'Unknown')} | Content:\n{page_content}")
-        
-        return "\n\n".join(formatted)
-        
+        return _format_results(results)
     except Exception as e:
-        _log.error(f"Vector DB search error: {e}")
+        _log.error("Vector DB search error: %s", e)
         return f"Error searching vector database: {str(e)}"
-
-# Create an alias to match the import in tool_manager.py
-vector_db_tool = vector_db_search

@@ -106,7 +106,7 @@ const preprocessContent = (rawText: string) => {
   text = text.replace(/\\\\?\(([\s\S]*?)\\\\?\)/g, (_, math) => `$${math.trim()}$`)
 
   // Clean trailing slash/backslash block artifacts like /.../ or \.../
-  text = text.replace(/(^|\s)\/([^\/\n]+)\/(\s|$)/g, '$1*$2*$3')
+  text = text.replace(/(^|\s)\/([^/\n]+)\/(\s|$)/g, '$1*$2*$3')
 
   return text
 }
@@ -121,7 +121,10 @@ const MarkdownRenderer = ({ content, isUser }: MarkdownRendererProps) => {
         remarkPlugins={[remarkGfm]}
         components={{
           pre: ({ children }) => {
-            const codeChild = React.Children.toArray(children)[0] as React.ReactElement<any>
+            const codeChild = React.Children.toArray(children)[0] as React.ReactElement<{
+              className?: string
+              children?: React.ReactNode
+            }>
             const className = codeChild?.props?.className ?? ''
             const match = /language-(\w+)/.exec(className)
             const language = match?.[1] ?? ''

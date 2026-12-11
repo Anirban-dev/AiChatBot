@@ -345,7 +345,7 @@ export const useChatStore = create<ChatState>()(
         if (siblings.length <= 1) return
 
         const currentIndex = siblings.findIndex((s) => s._id === currentMsgId)
-        let newIndex = direction === 'prev'
+        const newIndex = direction === 'prev'
           ? (currentIndex > 0 ? currentIndex - 1 : siblings.length - 1)
           : (currentIndex < siblings.length - 1 ? currentIndex + 1 : 0)
 

@@ -2,17 +2,18 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, X, MessageSquare } from 'lucide-react'
 import { searchChats } from '../API/Chat'
+import type { ChatSummary, SearchChatResult } from '../API/Chat'
 import { useChatStore } from '../Context/ChatContext'
 
 interface SearchModalProps {
   isOpen: boolean
   onClose: () => void
-  recentChats: any[]
+  recentChats: ChatSummary[]
 }
 
 const SearchModal = ({ isOpen, onClose, recentChats }: SearchModalProps) => {
   const [searchQuery, setSearchQuery] = useState("")
-  const [searchResults, setSearchResults] = useState<any[]>([])
+  const [searchResults, setSearchResults] = useState<SearchChatResult[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const navigate = useNavigate()
   const { setPendingActiveMsgId } = useChatStore()
@@ -65,7 +66,7 @@ const SearchModal = ({ isOpen, onClose, recentChats }: SearchModalProps) => {
 
   const highlightText = (text: string, highlight: string) => {
     if (!highlight.trim()) return <span>{text}</span>
-    const parts = text.split(new RegExp(`(${highlight.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi'))
+    const parts = text.split(new RegExp(`(${highlight.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi'))
     return (
       <span>
         {parts.map((part, i) => 

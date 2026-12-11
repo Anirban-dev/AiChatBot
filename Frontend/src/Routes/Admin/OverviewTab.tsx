@@ -10,6 +10,9 @@ interface Props {
   onExpired: () => void
 }
 
+const errorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+
 const OverviewTab = ({ onExpired }: Props) => {
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null)
@@ -24,8 +27,8 @@ const OverviewTab = ({ onExpired }: Props) => {
       const [s, m] = await Promise.all([getAdminStats(), getAdminMetrics()])
       setStats(s)
       setMetrics(m)
-    } catch (err: any) {
-      const msg = err.message?.toLowerCase() || ''
+    } catch (err) {
+      const msg = errorMessage(err).toLowerCase()
       const isAuthError = msg.includes('expired') || msg.includes('unauthorized') || msg.includes('denied')
 
       if (isAuthError) {
@@ -33,7 +36,7 @@ const OverviewTab = ({ onExpired }: Props) => {
         sessionStorage.removeItem('accessToken')
         onExpired()
       } else {
-        setError(err.message || 'Failed to load data')
+        setError(errorMessage(err) || 'Failed to load data')
       }
     } finally {
       setLoading(false)

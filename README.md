@@ -184,6 +184,27 @@ daemon, set `APP_ENV=production`) is in
 
 Admin privileges and user management are handled from the **Admin Dashboard**. There is no root-level `make-admin` CLI script in this repo.
 
+### Testing
+
+Run every suite from the repository root:
+
+```bash
+npm test
+```
+
+Or run one stack at a time:
+
+```bash
+npm run test:aicalls    # pytest
+npm run test:backend    # Jest (ts-jest)
+npm run test:frontend   # Vitest + Testing Library
+npm run test:coverage   # same suites with coverage
+```
+
+GitHub Actions runs the same three suites in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml). Tests are isolated from
+live services: they use fakes/mocks for Mongo, Redis, Qdrant, and Docker.
+
 ---
 
 ## 🌐 API Routes (all mounted under `/api`)

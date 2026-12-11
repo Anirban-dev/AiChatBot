@@ -1,6 +1,7 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Plus, MessageSquare, Trash2, ChevronRight, ChevronLeft, Edit2, Search } from 'lucide-react'
 import { allChat, deleteChat, renameChat } from '../API/Chat'
+import type { ChatSummary } from '../API/Chat'
 import { useEffect, useState } from 'react'
 import { getCurrentUser } from '../Auth/authHelper'
 import SearchModal from './SearchChat'
@@ -14,7 +15,7 @@ interface SidebarProps {
 const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
   const toggleSidebar = () => setCollapsed(!collapsed)
 
-  const [chats, setChats] = useState<any[]>([])
+  const [chats, setChats] = useState<ChatSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null)
   const [newTitle, setNewTitle] = useState("")
@@ -99,7 +100,7 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
     }
   }
 
-  const groupChats = (chatsList: any[]) => {
+  const groupChats = (chatsList: ChatSummary[]) => {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     const yesterday = new Date(today)
@@ -107,7 +108,7 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
     const weekAgo = new Date(today)
     weekAgo.setDate(weekAgo.getDate() - 7)
 
-    const groups: Record<string, any[]> = {
+    const groups: Record<string, ChatSummary[]> = {
       Today: [],
       Yesterday: [],
       'Previous 7 days': [],

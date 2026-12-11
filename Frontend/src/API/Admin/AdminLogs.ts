@@ -10,7 +10,7 @@ export interface ActivityLog {
   ipAddress?: string
   userAgent?: string
   latency?: number
-  details?: any
+  details?: Record<string, unknown>
   createdAt: string
 }
 
@@ -39,14 +39,20 @@ export const getAdminMetrics = async (): Promise<MetricsResponse> => {
   return res.data
 }
 
+export interface MutationResult {
+  success?: boolean
+  message?: string
+  deleted?: number
+}
+
 /** Delete a single activity log entry by ID */
-export const deleteActivityLog = async (logId: string): Promise<any> => {
+export const deleteActivityLog = async (logId: string): Promise<MutationResult> => {
   const res = await api.delete(`/admin/logs/${logId}`)
   return res.data
 }
 
 /** Clear all activity logs (hard delete — irreversible) */
-export const clearAllActivityLogs = async (): Promise<any> => {
+export const clearAllActivityLogs = async (): Promise<MutationResult> => {
   const res = await api.delete('/admin/logs')
   return res.data
 }

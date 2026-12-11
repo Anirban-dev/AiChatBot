@@ -4,6 +4,46 @@ import { fetchWithRefresh, authHeader } from "../Auth/FetchHelper"
 
 const BASE_URL = import.meta.env.VITE_BASE_URL
 
+export interface FileInfo {
+  name: string
+  size: number
+  mimeType: string
+  extension: string
+}
+
+/** Message shape emitted by the SSE stream before it is stored in the chat store. */
+export interface StreamMessage {
+  _id?: string
+  role?: 'user' | 'assistant'
+  content?: string
+  reasoning?: string
+  fileInfo?: FileInfo
+  file?: string
+  parentId?: string | null
+  threadRootId?: string | null
+  threadHeadId?: string | null
+  createdAt?: string
+}
+
+interface ToolDescriptor {
+  name?: string
+  tool?: string
+  id?: string
+}
+
+/** Payload sent with a `tool` SSE event. */
+export interface ToolEventPayload {
+  tool_call?: ToolDescriptor
+  name?: string
+  tool?: string
+  id?: string
+  status?: string
+  result?: string
+  error?: string
+  code?: string
+  urls?: string[]
+}
+
 export const getMsgs = async (chatId: string) => {
   const res = await api.get(`/chats/${chatId}/msgs`)
   return res.data
@@ -14,13 +54,13 @@ export const sendMsg = async (
   content: string,
   model: 'small' | 'large' | 'thinking' | 'critiq',
   onToken: (token: string) => void,
-  onUserMessage: (msg: any) => void,
-  onToolCall: (payload: { tool: string; status: string }) => void,
-  onDone: (assistantMsg: any) => void,
+  onUserMessage: (msg: StreamMessage) => void,
+  onToolCall: (payload: ToolEventPayload) => void,
+  onDone: (assistantMsg: StreamMessage) => void,
   onError: (errData: { type?: string; message: string; threadRootId?: string | null }) => void,
   signal: AbortSignal,
   onReasoning?: (reasoning: string) => void,
-  fileInfo?: any,
+  fileInfo?: FileInfo,
   file?: string,
   parentId?: string,
   threadRootId?: string,
@@ -47,7 +87,9 @@ export const sendMsg = async (
       try {
         const text = await res.text()
         if (text) errorMessage = text
-      } catch {}
+      } catch {
+        // body could not be read as text — keep the default message
+      }
     }
 
     onError({ type: errorType, message: errorMessage })
@@ -136,13 +178,13 @@ export const branchMsg = async (
   content: string,
   model: 'small' | 'large' | 'thinking' | 'critiq',
   onToken: (token: string) => void,
-  onUserMessage: (msg: any) => void,
-  onToolCall: (payload: { tool: string; status: string }) => void,
-  onDone: (assistantMsg: any) => void,
+  onUserMessage: (msg: StreamMessage) => void,
+  onToolCall: (payload: ToolEventPayload) => void,
+  onDone: (assistantMsg: StreamMessage) => void,
   onError: (errData: { type?: string; message: string }) => void,
   signal: AbortSignal,
   onReasoning?: (reasoning: string) => void,
-  fileInfo?: any,
+  fileInfo?: FileInfo,
   file?: string,
   researchPaperMode?: boolean,
 ) => {
@@ -164,7 +206,9 @@ export const branchMsg = async (
       try {
         const text = await res.text()
         if (text) errorMessage = text
-      } catch {}
+      } catch {
+        // body could not be read as text — keep the default message
+      }
     }
     onError({ type: errorType, message: errorMessage })
     return

@@ -2,9 +2,12 @@ import { useState, useEffect } from 'react'
 import { X, Gauge, Check, RefreshCw, RotateCcw, Cpu, UploadCloud } from 'lucide-react'
 import { UsageBar } from './UsageBar'
 import { Select } from '../Select'
-import type { AdminUser, UpdateUserLimitsPayload, WindowPeriod } from '../../API/Admin/AdminUsers'
+import type { AdminUser, TierDefaults, UpdateUserLimitsPayload, WindowPeriod } from '../../API/Admin/AdminUsers'
 import { updateUserLimits, getUserLimits } from '../../API/Admin/AdminUsers'
 import { ConfirmDialog } from '../ConfirmDialog'
+
+const errorText = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback
 
 interface LimitsModalProps {
   user: AdminUser | null
@@ -33,7 +36,7 @@ export const LimitsModal = ({ user, onClose, onSaved, showToast }: LimitsModalPr
   const [activeTab, setActiveTab] = useState<TabType>('models')
   const [saving, setSaving] = useState(false)
   const [clearing, setClearing] = useState(false)
-  const [tierDefaults, setTierDefaults] = useState<any>(DEFAULT_FALLBACK)
+  const [tierDefaults, setTierDefaults] = useState<TierDefaults>(DEFAULT_FALLBACK)
   const [showClearConfirm, setShowClearConfirm] = useState(false)
 
   // Model limits state: small, large, thinking, critiq
@@ -71,12 +74,14 @@ export const LimitsModal = ({ user, onClose, onSaved, showToast }: LimitsModalPr
 
       // Fetch dynamic defaults from backend
       getUserLimits(user.id)
-        .then((res: any) => {
+        .then((res) => {
           if (res?.tierDefaults) {
             setTierDefaults(res.tierDefaults)
           }
         })
-        .catch(() => {})
+        .catch(() => {
+          /* tier defaults are optional — fall back to local defaults */
+        })
     }
   }, [user])
 
@@ -130,8 +135,8 @@ export const LimitsModal = ({ user, onClose, onSaved, showToast }: LimitsModalPr
       showToast('Custom multi-tier limits applied successfully', true)
       onSaved()
       onClose()
-    } catch (err: any) {
-      showToast(err.message || 'Failed to update user limits', false)
+    } catch (err) {
+      showToast(errorText(err, 'Failed to update user limits'), false)
     } finally {
       setSaving(false)
     }
@@ -149,8 +154,8 @@ export const LimitsModal = ({ user, onClose, onSaved, showToast }: LimitsModalPr
       showToast(`Reverted to standard ${tier.toUpperCase()} limits`, true)
       onSaved()
       onClose()
-    } catch (err: any) {
-      showToast(err.message || 'Failed to reset overrides', false)
+    } catch (err) {
+      showToast(errorText(err, 'Failed to reset overrides'), false)
     } finally {
       setClearing(false)
     }

@@ -1,6 +1,5 @@
 // src/components/Admin/UserTableRow.tsx
 import { Trash2 } from 'lucide-react'
-import { UsageBar } from './UsageBar'
 import { Select } from '../Select'
 import type { AdminUser } from '../../API/Admin/AdminUsers'
 import { updateUserTier } from '../../API/Admin/AdminUsers'
@@ -30,8 +29,9 @@ export const UserTableRow = ({ user, availableTiers = ['free'], actionId, onRole
       await updateUserTier(user.id, targetTier)
       showToast(`Tier updated to ${targetTier.toUpperCase()}`, true)
       onRefresh()
-    } catch (err: any) {
-      showToast(err.message || 'Failed to alter tier assignment', false)
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : 'Failed to alter tier assignment'
+      showToast(message, false)
     }
   }
 

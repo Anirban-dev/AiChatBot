@@ -16,23 +16,33 @@ export interface UploadLimitDetail {
   period?: WindowPeriod
 }
 
+export type ModelKey = 'small' | 'large' | 'thinking' | 'critiq'
+export type UploadKey = 'image' | 'video' | 'other'
+
 export interface UserLimits {
   tpmUsed: number
   rpmUsed: number
-  models?: {
-    small: ModelLimitDetail
-    large: ModelLimitDetail
-    thinking: ModelLimitDetail
-    critiq: ModelLimitDetail
-  }
-  uploads?: {
-    image: UploadLimitDetail
-    video: UploadLimitDetail
-    other: UploadLimitDetail
-  }
+  models?: Record<ModelKey, ModelLimitDetail>
+  uploads?: Record<UploadKey, UploadLimitDetail>
   modelsUsage?: Record<string, { rpmUsed: number; tpmUsed: number }>
   uploadsUsage?: Record<string, { used: number }>
   isOverridden: boolean
+}
+
+export interface TierDefaults {
+  models: Record<ModelKey, { rpm: number; tpm: number; period: WindowPeriod }>
+  uploads: Record<UploadKey, { max: number; period: WindowPeriod }>
+}
+
+export interface UserLimitsResponse {
+  limits?: UserLimits
+  tierDefaults?: TierDefaults
+  usage?: UserLimits
+}
+
+export interface MutationResult {
+  message?: string
+  success?: boolean
 }
 
 export interface AdminUser {
@@ -75,17 +85,17 @@ export const getAdminUsers = async (search = '', page = 1, limit = 10): Promise<
   return res.data
 }
 
-export const updateUserRole = async (userId: string, role: 'admin' | 'user'): Promise<any> => {
+export const updateUserRole = async (userId: string, role: 'admin' | 'user'): Promise<MutationResult> => {
   const res = await api.put(`/admin/users/${userId}/role`, { role })
   return res.data
 }
 
-export const deleteAdminUser = async (userId: string): Promise<any> => {
+export const deleteAdminUser = async (userId: string): Promise<MutationResult> => {
   const res = await api.delete(`/admin/users/${userId}`)
   return res.data
 }
 
-export const getUserLimits = async (userId: string): Promise<any> => {
+export const getUserLimits = async (userId: string): Promise<UserLimitsResponse> => {
   const res = await api.get(`/admin/users/${userId}/limits`)
   return res.data
 }
@@ -93,7 +103,7 @@ export const getUserLimits = async (userId: string): Promise<any> => {
 export const updateUserLimits = async (
   userId: string,
   payload: UpdateUserLimitsPayload
-): Promise<any> => {
+): Promise<MutationResult> => {
   const res = await api.put(`/admin/users/${userId}/limits`, payload)
   return res.data
 }
@@ -101,7 +111,7 @@ export const updateUserLimits = async (
 export const updateUserTier = async (
   userId: string,
   tier: string
-): Promise<any> => {
+): Promise<MutationResult> => {
   const res = await api.put(`/admin/users/${userId}/tier`, { tier })
   return res.data
 }

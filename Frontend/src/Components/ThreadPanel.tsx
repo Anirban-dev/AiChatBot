@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { X, MessageSquare, CornerDownRight, Send, Square, Cpu, ChevronLeft, ChevronRight, GitBranch, Plus, Trash2, GraduationCap } from 'lucide-react'
+import { X, MessageSquare, CornerDownRight, Send, Square, Cpu, ChevronLeft, ChevronRight, Plus, Trash2, GraduationCap } from 'lucide-react'
 import { MessageBubble } from './MessageBubble'
+import type { EditingFile } from './MessageBubble'
 import { ThinkingIndicator } from './ThinkingIndicator'
 import { useSendMessage } from './Hook/useSendMessage'
 import { useChatStore } from '../Context/ChatContext'
@@ -47,13 +48,13 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
   isComposingNewThread,
   onComposeConsumed,
 }) => {
-  const { getBranchInfo, getMessages, removeMessages } = useChatStore()
+  const { getBranchInfo, removeMessages } = useChatStore()
   const threadHook = useSendMessage(chatId)
 
   const [input, setInput] = useState('')
   const [threadActiveNodeId, setThreadActiveNodeId] = useState<string | null>(null)
   const [isEditing, setIsEditing] = useState<string | null>(null)
-  const [editingFiles, setEditingFiles] = useState<File[]>([])
+  const [editingFiles, setEditingFiles] = useState<EditingFile[]>([])
   const [editingFileInputs, setEditingFileInputs] = useState<File[]>([])
   const [isDeleting, setIsDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
@@ -132,7 +133,7 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
     if (siblings.length <= 1) return
 
     const currentIndex = siblings.findIndex(s => s._id === currentMsgId)
-    let newIndex = direction === 'prev'
+    const newIndex = direction === 'prev'
       ? (currentIndex > 0 ? currentIndex - 1 : siblings.length - 1)
       : (currentIndex < siblings.length - 1 ? currentIndex + 1 : 0)
 
@@ -222,7 +223,7 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
         extension: msg.fileInfo.extension,
         file: msg.file,
         isExisting: true
-      } as any])
+      }])
     } else {
       setEditingFiles([])
     }

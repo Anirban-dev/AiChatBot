@@ -3,6 +3,54 @@ import { Send, Square, Paperclip, X, AlertTriangle, Cpu, Image, FileText, Camera
 import { ModelSelector } from './ModelSelector'
 import { transcribeAudio, getSpeechStatus } from '../API/Speech'
 
+interface SpeechResult {
+  transcript: string
+}
+
+interface SpeechResultList {
+  isFinal: boolean
+  length: number
+  [index: number]: SpeechResult
+}
+
+interface SpeechResultEvent {
+  resultIndex: number
+  results: {
+    length: number
+    [index: number]: SpeechResultList
+  }
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean
+  interimResults: boolean
+  lang: string
+  onresult: ((event: SpeechResultEvent) => void) | null
+  onerror: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+
+interface SpeechRecognitionCtor {
+  new (): SpeechRecognitionLike
+}
+
+type SpeechWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionCtor
+  webkitSpeechRecognition?: SpeechRecognitionCtor
+}
+
+const toErrorInfo = (err: unknown): { name: string; message: string } => {
+  if (typeof err === 'object' && err !== null) {
+    const e = err as { name?: unknown; message?: unknown }
+    return {
+      name: typeof e.name === 'string' ? e.name : '',
+      message: typeof e.message === 'string' ? e.message : '',
+    }
+  }
+  return { name: '', message: typeof err === 'string' ? err : '' }
+}
+
 interface MsgChatInputProps {
   input: string
   setInput: (value: string) => void
@@ -84,7 +132,7 @@ export const MsgChatInput = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
   const audioStreamRef = useRef<MediaStream | null>(null)
-  const speechRecognitionRef = useRef<any>(null)
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
   const animFrameRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -221,13 +269,14 @@ export const MsgChatInput = ({
       }
 
       // ── Web Speech API for live interim transcript display ───────────────────
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+      const speechWindow = window as SpeechWindow
+      const SpeechRecognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition
       if (SpeechRecognition) {
         const sr = new SpeechRecognition()
         sr.continuous = true
         sr.interimResults = true
         sr.lang = 'en-US'
-        sr.onresult = (event: any) => {
+        sr.onresult = (event) => {
           let interim = ''
           for (let i = event.resultIndex; i < event.results.length; i++) {
             if (!event.results[i].isFinal) interim += event.results[i][0].transcript
@@ -261,10 +310,11 @@ export const MsgChatInput = ({
       mediaRecorderRef.current = recorder
       recorder.start()
       setIsRecording(true)
-    } catch (err: any) {
+    } catch (err) {
       console.error('Microphone access denied or unavailable', err)
       let reason = 'Could not access the microphone. Please check your browser permissions.'
-      const name = err?.name || err?.message || ''
+      const error = toErrorInfo(err)
+      const name = error.name || error.message
       if (!navigator.mediaDevices?.getUserMedia) {
         reason = 'Microphone is only available on HTTPS (or localhost). Open this app over a secure connection to use voice input.'
       } else if (name === 'NotAllowedError' || name.includes('Permission')) {
@@ -290,10 +340,10 @@ export const MsgChatInput = ({
         setInput(input.trim() ? `${input.trim()} ${text}` : text)
         textareaRef.current?.focus()
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Speech-to-text failed', err)
       if (setErrorMessage) {
-        setErrorMessage(err?.message || 'Speech transcription failed. Please try again.')
+        setErrorMessage(toErrorInfo(err).message || 'Speech transcription failed. Please try again.')
       } else {
         alert('Speech transcription failed. Please try again.')
       }

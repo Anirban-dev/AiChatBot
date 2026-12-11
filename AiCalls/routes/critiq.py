@@ -45,8 +45,8 @@ import time
 from typing import AsyncGenerator
 
 from config import LLM_CRITIQ_MODEL, LLM_SMALL_MODEL, client
-from services import tool_manager
-from services.tool_guard import ToolExecutionGuard
+from tools import registry as tool_registry
+from tools.guard import ToolExecutionGuard
 from state import active_streams, StreamState
 
 _log = logging.getLogger("critiq")
@@ -96,7 +96,7 @@ _DELEGATE_TOOL_SCHEMA: dict = {
 
 def _get_orchestrator_schemas(mode: str, include_vector_db: bool = True) -> list[dict]:
     """All normal tool schemas PLUS the delegate_to_worker pseudo-tool."""
-    schemas = tool_manager.get_schemas(mode, include_vector_db=include_vector_db)
+    schemas = tool_registry.get_schemas(mode, include_vector_db=include_vector_db)
     schemas.append(_DELEGATE_TOOL_SCHEMA)
     return schemas
 
@@ -291,7 +291,7 @@ async def run_critiq(
             # Notify client of running tools
             for tc in tool_calls:
                 func_name = tc["function"]["name"]
-                code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
+                code = tool_registry.extract_tool_code(func_name, tc["function"].get("arguments"))
                 payload = {
                     "tool_call": {"id": tc["id"], "name": func_name},
                     "status": "running",
@@ -327,9 +327,9 @@ async def run_critiq(
                 )
                 for tc, (result, is_error) in zip(normal_calls, normal_results):
                     func_name = tc["function"]["name"]
-                    code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
+                    code = tool_registry.extract_tool_code(func_name, tc["function"].get("arguments"))
                     urls = (
-                        tool_manager.extract_web_search_urls(result)
+                        tool_registry.extract_web_search_urls(result)
                         if func_name == "web_search" and not is_error
                         else []
                     )

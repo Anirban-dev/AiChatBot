@@ -11,6 +11,9 @@ import { ConfirmDialog } from '../../Components/ConfirmDialog'
 interface Props { onExpired: () => void }
 const PAGE_SIZE = 8
 
+const errorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+
 const UsersTab = ({ onExpired }: Props) => {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [availableTiers, setAvailableTiers] = useState<string[]>(['free'])
@@ -36,22 +39,17 @@ const UsersTab = ({ onExpired }: Props) => {
       const data = await getAdminUsers(search, page, PAGE_SIZE)
       setUsers(data.users)
       setTotal(data.total)
-      
-      // Update limits modal context state concurrently if data updates mid-view
-      if (limitsUser) {
-        const matching = data.users.find(u => u.id === limitsUser.id)
-        if (matching) setLimitsUser(matching)
-      }
-    } catch (err: any) {
-      if (err.message?.includes('expired') || err.message?.includes('denied')) {
+    } catch (err) {
+      const message = errorMessage(err)
+      if (message.includes('expired') || message.includes('denied')) {
         onExpired()
       } else {
-        showToast(err.message || 'Failed to sync remote records', false)
+        showToast(message || 'Failed to sync remote records', false)
       }
     } finally {
       setLoading(false)
     }
-  }, [search, page, onExpired, limitsUser?.id])
+  }, [search, page, onExpired])
 
   useEffect(() => {
     getAdminTiers()
@@ -60,10 +58,12 @@ const UsersTab = ({ onExpired }: Props) => {
           setAvailableTiers(res.tiers.map(t => t.name))
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        /* tier list is supplemental — keep the current options */
+      })
   }, [])
 
-  useEffect(() => { fetchUsers() }, [page, search])
+  useEffect(() => { fetchUsers() }, [fetchUsers])
 
   const handleRoleChange = async (userId: string, currentRole: 'admin' | 'user') => {
     const newRole = currentRole === 'admin' ? 'user' : 'admin'
@@ -76,7 +76,7 @@ const UsersTab = ({ onExpired }: Props) => {
 
   const confirmActionHandler = async () => {
     if (!confirmAction) return
-    const { type, userId, email, newRole } = confirmAction
+    const { type, userId, newRole } = confirmAction
     setConfirmAction(null)
     setActionId(userId)
     try {
@@ -88,8 +88,8 @@ const UsersTab = ({ onExpired }: Props) => {
         showToast('User space index and records dropped cleanly', true)
       }
       fetchUsers()
-    } catch (err: any) {
-      showToast(err.message || 'Failed execution script during node deletion', false)
+    } catch (err) {
+      showToast(errorMessage(err) || 'Failed execution script during node deletion', false)
     } finally {
       setActionId(null)
     }

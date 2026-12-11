@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 
-from services import tool_manager
+from . import registry
 
 _log = logging.getLogger("tool_guard")
 
@@ -115,7 +115,7 @@ class ToolExecutionGuard:
 
         exec_args = {**args, **(extra_args or {})}
         try:
-            raw_result = await tool_manager.execute(func_name, exec_args)
+            raw_result = await registry.execute(func_name, exec_args)
             result = str(raw_result)[:max_result_chars]
         except Exception as exc:
             _log.warning("[ToolGuard] %s raised error: %s", func_name, exc)

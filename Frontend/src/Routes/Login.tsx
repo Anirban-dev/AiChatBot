@@ -4,6 +4,10 @@ import { login, signup, googleLogin, sendOtp } from '../API/Login'
 import { saveSession } from '../Auth/authHelper'
 import { useGoogleLogin } from '@react-oauth/google'
 import { Mail, Lock, User, ArrowRight, Loader2, Sun, Moon } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+
+const errorText = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback
 
 const GoogleIcon = () => (
   <svg viewBox="0 0 24 24" width="17" height="17" xmlns="http://www.w3.org/2000/svg">
@@ -22,7 +26,7 @@ const InputField = ({
   onChange,
   required,
 }: {
-  icon: any
+  icon: LucideIcon
   type: string
   placeholder: string
   value: string
@@ -88,8 +92,8 @@ const Login = () => {
         const data = await googleLogin(code)
         saveSession(data.user, data.accessToken, data.refreshToken)
         navigate('/')
-      } catch (err: any) {
-        setError(err.message ?? 'Google login failed')
+      } catch (err) {
+        setError(errorText(err, 'Google login failed'))
       } finally {
         setLoading(false)
       }
@@ -116,8 +120,8 @@ const Login = () => {
           navigate('/')
         }
       }
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(errorText(err, 'Something went wrong'))
     } finally {
       setLoading(false)
     }

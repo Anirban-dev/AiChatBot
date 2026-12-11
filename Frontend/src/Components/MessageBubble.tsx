@@ -1,4 +1,4 @@
-import { X, Paperclip, Send, Edit2, Copy, Check, ChevronLeft, ChevronRight, ChevronDown, MessageSquare, Plus, GitBranch, AlertTriangle, RotateCw, Brain, ExternalLink } from 'lucide-react'
+import { X, Paperclip, Send, Edit2, Copy, Check, ChevronLeft, ChevronRight, ChevronDown, MessageSquare, GitBranch, AlertTriangle, RotateCw, Brain, ExternalLink } from 'lucide-react'
 import MarkdownRenderer from './BashComponent'
 import { ThinkingIndicator } from './ThinkingIndicator'
 import { useState, useEffect, useRef } from 'react'
@@ -8,6 +8,12 @@ export interface FileInfo {
   size: number
   mimeType?: string
   extension: string
+}
+
+/** A file attached to an edit draft — either newly picked or already persisted. */
+export interface EditingFile extends FileInfo {
+  file?: string
+  isExisting?: boolean
 }
 
 export interface ToolCall {
@@ -343,7 +349,7 @@ interface MessageBubbleProps {
   onSaveEdit?: (content: string) => void
   branchInfo?: { branchCount: number; currentIndex: number }
   onBranchChange?: (direction: 'prev' | 'next') => void
-  editingFiles?: File[]
+  editingFiles?: EditingFile[]
   editingFileInputs?: File[]
   onEditFileSelect?: (e: React.ChangeEvent<HTMLInputElement>) => void
   onRemoveEditFile?: (index: number) => void
@@ -451,7 +457,7 @@ export const MessageBubble = ({
                 {/* Retained existing file */}
                 {editingFiles.map((file, index) => {
                   const fileExt = file.name.split('.').pop()?.toLowerCase() || '';
-                  const isImage = IMAGE_EXTS.has('.' + fileExt) && !!(file as any).file;
+                  const isImage = IMAGE_EXTS.has('.' + fileExt) && !!file.file;
                   return (
                     <div
                       key={`existing-${index}`}
@@ -459,7 +465,7 @@ export const MessageBubble = ({
                     >
                       <div className="relative h-12 w-12 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 shrink-0 shadow-xs">
                         {isImage ? (
-                          <img src={(file as any).file} alt="Existing Preview" className="h-full w-full object-cover" />
+                          <img src={file.file} alt="Existing Preview" className="h-full w-full object-cover" />
                         ) : (
                           <div className="h-full w-full flex items-center justify-center bg-white dark:bg-gray-900">
                             {getFileIcon('.' + fileExt)}

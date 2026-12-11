@@ -10,6 +10,9 @@ interface Props {
   onExpired: () => void
 }
 
+const errorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+
 const LogsTab = ({ onExpired }: Props) => {
   const [logs, setLogs] = useState<ActivityLog[]>([])
   const [total, setTotal] = useState(0)
@@ -42,8 +45,8 @@ const LogsTab = ({ onExpired }: Props) => {
       const data = await getAdminLogs(search, statusFilter, actionFilter, page, PAGE_SIZE, usernameFilter)
       setLogs(data.logs)
       setTotal(data.total)
-    } catch (err: any) {
-      const msg = err.message?.toLowerCase() || ''
+    } catch (err) {
+      const msg = errorMessage(err).toLowerCase()
       const isAuthError = msg.includes('expired') || msg.includes('unauthorized') || msg.includes('denied')
 
       if (isAuthError) {
@@ -51,7 +54,7 @@ const LogsTab = ({ onExpired }: Props) => {
         sessionStorage.removeItem('accessToken')
         onExpired()
       } else {
-        setError(err.message || 'Failed to load logs')
+        setError(errorMessage(err) || 'Failed to load logs')
       }
     } finally {
       setLoading(false)

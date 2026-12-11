@@ -80,6 +80,13 @@ export interface ToolStatsResponse {
   stats: ToolMetric[]
 }
 
+/** Generic acknowledgement returned by delete/clear mutations. */
+export interface MutationResult {
+  success?: boolean
+  message?: string
+  deleted?: number
+}
+
 // ── LLM Status ────────────────────────────────────────────────────────────────
 export const getLLMStatus = async (): Promise<LLMStatus> => {
   const res = await api.get('/admin/llm/status')
@@ -109,14 +116,14 @@ export const getLLMEvents = async (
   return res.data
 }
 
-export const deleteLLMEvent = async (eventId: string): Promise<any> => {
+export const deleteLLMEvent = async (eventId: string): Promise<MutationResult> => {
   const res = await api.delete(`/admin/llm/events/${eventId}`)
   return res.data
 }
 
 export const clearAllLLMEvents = async (
   filters: { type?: string; tier?: string; model?: string; username?: string } = {}
-): Promise<any> => {
+): Promise<MutationResult> => {
   const res = await api.delete('/admin/llm/events', { params: filters })
   return res.data
 }
@@ -132,7 +139,7 @@ export const getAgentToolCalls = async (
     limit?: number
   } = {}
 ): Promise<ToolCallsResponse> => {
-  const params: Record<string, any> = { ...filters }
+  const params: Record<string, string | number | undefined> = { ...filters }
   if (!params.limit) params.limit = 50
   const res = await api.get('/admin/llm/tool-calls', { params })
   return res.data
@@ -144,7 +151,7 @@ export const getAgentToolStats = async (): Promise<ToolStatsResponse> => {
 }
 
 /** Delete a single tool call log entry by ID */
-export const deleteToolCallLog = async (id: string): Promise<any> => {
+export const deleteToolCallLog = async (id: string): Promise<MutationResult> => {
   const res = await api.delete(`/admin/llm/tool-calls/${id}`)
   return res.data
 }
@@ -152,7 +159,7 @@ export const deleteToolCallLog = async (id: string): Promise<any> => {
 /** Bulk clear tool call logs with optional filters */
 export const clearAllToolCallLogs = async (
   filters: { tool_name?: string; tool_status?: string; userId?: string; username?: string } = {}
-): Promise<any> => {
+): Promise<MutationResult> => {
   const res = await api.delete('/admin/llm/tool-calls', { params: filters })
   return res.data
 }

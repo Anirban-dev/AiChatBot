@@ -21,8 +21,8 @@ from config import LLM_SMALL_MODEL, client, LLM_HIGH_MODEL, build_system_prompt,
 from services import vector_store as vs
 from services import session_state as ss
 from state import active_streams, StreamState
-from services import tool_manager
-from services.tool_guard import ToolExecutionGuard
+from tools import registry as tool_registry
+from tools.guard import ToolExecutionGuard
 from tools.web_search import set_research_paper_mode, reset_research_paper_mode
 from lib.mongodb import chat_logs
 from routes.critiq import run_critiq
@@ -54,7 +54,7 @@ def build_tool_schemas(mode: str, include_vector_db: bool) -> list[dict]:
     """
     if mode == "small":
         return []
-    return tool_manager.get_schemas(mode, include_vector_db=include_vector_db)
+    return tool_registry.get_schemas(mode, include_vector_db=include_vector_db)
 
 
 async def _write_chat_log(doc: dict):
@@ -119,13 +119,13 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
             file_info
             or any(msg.get("fileInfo") for msg in active_path)
         )
-        if not has_documents and tool_manager.is_vector_db_available(mode):
+        if not has_documents and tool_registry.is_vector_db_available(mode):
             try:
                 has_documents = await asyncio.to_thread(vs.has_documents, chat_id)
             except Exception as e:
                 _log.debug(f"[VectorDB] Document check failed for chat={chat_id}: {e}")
 
-        vector_db_available = tool_manager.is_vector_db_available(mode) and has_documents
+        vector_db_available = tool_registry.is_vector_db_available(mode) and has_documents
 
         # If vector DB is available and documents exist, note it in system prompt
         if vector_db_available:
@@ -421,7 +421,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                         full_text,
                         re.DOTALL,
                     )
-                    tool_names_known = set(tool_manager.get_tools().keys())
+                    tool_names_known = set(tool_registry.get_tools().keys())
 
                     if "<function>" in full_text or "<tool_call>" in full_text:
                         func_matches = re.findall(
@@ -464,7 +464,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                 # 1. Inform Node.js that tools are running (Triggers MongoDB log)
                 for tc in tool_calls:
                     func_name = tc["function"]["name"]
-                    code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
+                    code = tool_registry.extract_tool_code(func_name, tc["function"].get("arguments"))
                     tool_payload = {
                         "tool_call": {
                             "id": tc["id"],
@@ -502,9 +502,9 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                 for tc, (result, is_error) in zip(tool_calls, results):
                     # 1. Tell Node.js the tool finished (Updates MongoDB)
                     func_name = tc["function"]["name"]
-                    code = tool_manager.extract_tool_code(func_name, tc["function"].get("arguments"))
+                    code = tool_registry.extract_tool_code(func_name, tc["function"].get("arguments"))
                     urls = (
-                        tool_manager.extract_web_search_urls(result)
+                        tool_registry.extract_web_search_urls(result)
                         if func_name == "web_search" and not is_error
                         else []
                     )

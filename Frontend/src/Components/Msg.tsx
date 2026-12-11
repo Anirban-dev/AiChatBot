@@ -8,6 +8,8 @@ import { CodeRagModal } from './CodeRag'
 import { MsgChatInput } from './MsgChatInput'
 import { TextFilePreviewModal } from './TextFilePreviewModal'
 import { MessageBubble } from './MessageBubble'
+import type { EditingFile } from './MessageBubble'
+import type { FileInfo } from '../API/Msg'
 import { ThinkingIndicator } from './ThinkingIndicator'
 import { ThreadPanel } from './ThreadPanel'
 import { getThreadHeads } from '../utils/threadUtils'
@@ -142,7 +144,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
 
   const [textPreviewMsg, setTextPreviewMsg] = useState<{ name: string; content: string } | null>(null)
   const [isEditing, setIsEditing] = useState<string | null>(null)
-  const [editingFiles, setEditingFiles] = useState<File[]>([])
+  const [editingFiles, setEditingFiles] = useState<EditingFile[]>([])
   const [editingFileInputs, setEditingFileInputs] = useState<File[]>([])
   const [, setCopiedText] = useState<string | null>(null)
 
@@ -189,7 +191,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
       }
     }
     fetchMsgs()
-  }, [chatId])
+  }, [chatId, setMessages])
 
   // After messages load, apply any pending search-branch navigation:
   // walk from the pending message ID to its leaf descendant (staying on main-timeline)
@@ -212,7 +214,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
     }
     setActiveNodeId(activeChatId, currentId)
     clearPendingActiveMsgId(activeChatId)
-  }, [activeChatId, getMessages(activeChatId).length])
+  }, [activeChatId, allMessages.length, getMessages, pendingActiveMsgId, clearPendingActiveMsgId, setActiveNodeId])
 
   const startCamera = async () => {
     try {
@@ -269,7 +271,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
         extension: msg.fileInfo.extension,
         file: msg.file,
         isExisting: true
-      } as any])
+      }])
     } else {
       setEditingFiles([])
     }
@@ -295,7 +297,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
     try {
       if (editingFileInputs.length > 0) {
         const fileToUpload = editingFileInputs[0]
-        let uploadedFileInfo: any = null
+        let uploadedFileInfo: FileInfo | null = null
         let uploadedFileContent: string | undefined = undefined
 
         await sendHook.handleFileUpload(fileToUpload, activeChatId, (data) => {
@@ -309,7 +311,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
         }
 
         await sendHook.branchMessage(msgId, newContent, activeChatId, uploadedFileInfo, uploadedFileContent)
-      } else if (editingFiles.length > 0 && (editingFiles[0] as any).isExisting) {
+      } else if (editingFiles.length > 0 && editingFiles[0].isExisting) {
         const existing = editingFiles[0]
         await sendHook.branchMessage(
           msgId,
@@ -318,10 +320,10 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
           {
             name: existing.name,
             size: existing.size,
-            mimeType: (existing as any).mimeType,
-            extension: (existing as any).extension
+            mimeType: existing.mimeType ?? '',
+            extension: existing.extension
           },
-          (existing as any).file,
+          existing.file,
         )
       } else {
         await sendHook.branchMessage(msgId, newContent, activeChatId)

@@ -7,6 +7,9 @@ import { googleLogin } from '../API/Login'
 
 type Tab = 'details' | 'credentials' | 'accounts'
 
+const errorText = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback
+
 interface AccountModalProps {
   isOpen: boolean
   onClose: () => void
@@ -74,8 +77,8 @@ export default function AccountModal({
           onClose()
           navigate('/', { replace: true })
         }, 1000)
-      } catch (err: any) {
-        setErrorMsg(err?.message ?? 'Google login failed')
+      } catch (err) {
+        setErrorMsg(errorText(err, 'Google login failed'))
         setStatus('error')
       }
     },
@@ -113,8 +116,8 @@ export default function AccountModal({
       }
       setStatus('success')
       setTimeout(() => setStatus('idle'), 2000)
-    } catch (err: any) {
-      setErrorMsg(err?.message ?? 'Something went wrong')
+    } catch (err) {
+      setErrorMsg(errorText(err, 'Something went wrong'))
       setStatus('error')
     }
   }

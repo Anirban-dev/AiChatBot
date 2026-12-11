@@ -1,4 +1,8 @@
-"""Registry and invocation helpers for the application's LangChain tools."""
+"""Registry, schemas, and invocation helpers for the LangChain tools.
+
+This is tool-layer orchestration, so it lives beside the tool definitions
+instead of under ``services/``.
+"""
 
 import json
 import logging
@@ -7,15 +11,15 @@ from copy import deepcopy
 from functools import lru_cache
 
 from langchain_core.utils.function_calling import convert_to_openai_tool
-from tools.scrap_url import scrape_url
-from tools.web_search import web_search
-from tools.vector_db_search import vector_db_tool
-from tools.run_python import run_python
+from .scrap_url import scrape_url
+from .web_search import web_search
+from .vector_db_search import vector_db_search
+from .run_python import run_python
 
 _log = logging.getLogger(__name__)
 
 _BASE_TOOLS = (web_search, scrape_url, run_python)
-_vector_db_tool = vector_db_tool
+_vector_db_tool = vector_db_search
 _ALL_TOOLS = (*_BASE_TOOLS, _vector_db_tool)
 _TOOL_MAP = {tool.name: tool for tool in _ALL_TOOLS}
 _VECTOR_DB_MODES = frozenset(("large", "thinking", "critiq"))

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import { getChat } from '../API/Chat'
+import type { ChatSummary } from '../API/Chat'
 import Sidebar from '../Components/Sidebar'
 import Navbar from '../Components/Navbar'
 import { Msg } from '../Components/Msg'
@@ -19,7 +20,7 @@ function Chat() {
   const [collapsed, setCollapsed] = useState(window.innerWidth < 640)
   const [isMobile, setIsMobile] = useState(window.innerWidth < 640)
   const { chatId } = useParams()
-  const [chat, setChat] = useState<any>(null)
+  const [chat, setChat] = useState<ChatSummary | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -70,7 +71,7 @@ function Chat() {
       const { chatId: renamedId, title: newTitle } = (e as CustomEvent).detail
       
       if (renamedId === chatId) {
-        setChat((prev: any) => prev ? { ...prev, title: newTitle } : { title: newTitle })
+        setChat((prev) => prev ? { ...prev, title: newTitle } : { id: renamedId, title: newTitle })
       }
     }
 

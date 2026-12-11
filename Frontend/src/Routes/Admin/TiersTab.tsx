@@ -12,7 +12,6 @@ import {
   UploadCloud,
   Lock,
   Sparkles,
-  Clock,
 } from 'lucide-react'
 import {
   getAdminTiers,
@@ -27,6 +26,14 @@ import { Select } from '../../Components/Select'
 
 interface Props {
   onExpired: () => void
+}
+
+const getErrText = (err: unknown, fallback: string): string => {
+  if (typeof err === 'object' && err !== null) {
+    const e = err as { response?: { data?: { error?: string } }; message?: string }
+    return e.response?.data?.error || e.message || fallback
+  }
+  return typeof err === 'string' ? err : fallback
 }
 
 const DEFAULT_TIER_FORM: Omit<TierConfig, '_id' | 'createdAt' | 'updatedAt'> = {
@@ -74,11 +81,12 @@ export const TiersTab = ({ onExpired }: Props) => {
     try {
       const data = await getAdminTiers()
       setTiers(data.tiers || [])
-    } catch (err: any) {
-      if (err.message?.includes('expired') || err.message?.includes('denied')) {
+    } catch (err) {
+      const message = getErrText(err, '')
+      if (message.includes('expired') || message.includes('denied')) {
         onExpired()
       } else {
-        showToast(err.message || 'Failed to fetch tiers', false)
+        showToast(message || 'Failed to fetch tiers', false)
       }
     } finally {
       setLoading(false)
@@ -135,8 +143,8 @@ export const TiersTab = ({ onExpired }: Props) => {
       }
       handleCloseModal()
       fetchTiers()
-    } catch (err: any) {
-      showToast(err.response?.data?.error || err.message || 'Failed to save tier', false)
+    } catch (err) {
+      showToast(getErrText(err, 'Failed to save tier'), false)
     } finally {
       setSaving(false)
     }
@@ -159,8 +167,8 @@ export const TiersTab = ({ onExpired }: Props) => {
       const res = await deleteAdminTier(name)
       showToast(res.message || `Tier "${name}" deleted.`, true)
       fetchTiers()
-    } catch (err: any) {
-      showToast(err.response?.data?.error || err.message || 'Failed to delete tier', false)
+    } catch (err) {
+      showToast(getErrText(err, 'Failed to delete tier'), false)
     } finally {
       setActionId(null)
     }

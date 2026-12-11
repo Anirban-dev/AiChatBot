@@ -4,3 +4,8 @@ node_modules
 pyodide
 dump
 state
+coverage
+.nyc_output
+.pytest_cache
+.coverage
+htmlcov

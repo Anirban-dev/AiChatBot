@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, X, Edit2, Trash2, RefreshCw, Check, Cpu, Power, Globe, KeyRound, Layers, Activity, AlertCircle, CheckCircle2, Code2, FileCode, Copy } from 'lucide-react'
+import { Plus, X, Edit2, Trash2, RefreshCw, Check, Cpu, Power, Globe, KeyRound, Layers, Activity, AlertCircle, CheckCircle2, Code2, Copy } from 'lucide-react'
 import {
   getAdminAiProviders,
   createAdminAiProvider,
@@ -187,7 +187,7 @@ export const AiProvidersTab = ({ onExpired }: Props) => {
         // Pretty print existing providers with 2 spaces for comfortable editing
         setRawText(JSON.stringify(existingList, null, 2))
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast(errMsg(err), false)
       setShowRawModal(false)
     } finally {
@@ -197,11 +197,12 @@ export const AiProvidersTab = ({ onExpired }: Props) => {
 
   const handleSaveRaw = async () => {
     setRawParseError(null)
-    let parsed: any
+    let parsed: unknown
     try {
       parsed = JSON.parse(rawText)
-    } catch (e: any) {
-      setRawParseError(`Invalid JSON syntax: ${e.message}`)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      setRawParseError(`Invalid JSON syntax: ${message}`)
       return
     }
 
@@ -216,7 +217,7 @@ export const AiProvidersTab = ({ onExpired }: Props) => {
       showToast(`${res.message || 'Providers saved'} · live reload applied`, true)
       setShowRawModal(false)
       fetchProviders()
-    } catch (err: any) {
+    } catch (err) {
       setRawParseError(errMsg(err))
       showToast(errMsg(err), false)
     } finally {

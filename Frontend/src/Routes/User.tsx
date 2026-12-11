@@ -6,7 +6,16 @@ import {
   ArrowLeft, Sun, Moon, Gauge, Brain, Sparkles, ShieldCheck, Cpu,
   Image, Video, File, Clock, CalendarDays, Zap, BarChart3, Loader2, RotateCw
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import api from '../Auth/AxiosHelper'
+
+interface ApiErrorLike {
+  response?: { status?: number; data?: { error?: string } }
+  message?: string
+}
+
+const toApiError = (err: unknown): ApiErrorLike =>
+  typeof err === 'object' && err !== null ? (err as ApiErrorLike) : {}
 
 interface ModelLimit {
   rpm: number
@@ -58,17 +67,17 @@ interface ActivityLog {
   method: string
   path: string
   createdAt: string
-  details?: any
+  details?: unknown
 }
 
-const MODEL_META: Record<string, { icon: any; color: string; ring: string }> = {
+const MODEL_META: Record<string, { icon: LucideIcon; color: string; ring: string }> = {
   small:    { icon: Sparkles,    color: 'from-emerald-500 to-teal-600',   ring: 'text-emerald-500' },
   large:    { icon: Brain,       color: 'from-blue-500 to-indigo-600',    ring: 'text-blue-500' },
   thinking: { icon: Cpu,         color: 'from-violet-500 to-purple-600',  ring: 'text-violet-500' },
   critiq:   { icon: ShieldCheck, color: 'from-amber-500 to-orange-600',   ring: 'text-amber-500' },
 }
 
-const UPLOAD_META: Record<string, { icon: any; color: string }> = {
+const UPLOAD_META: Record<string, { icon: LucideIcon; color: string }> = {
   image: { icon: Image,  color: 'from-pink-500 to-rose-600' },
   video: { icon: Video,  color: 'from-sky-500 to-cyan-600' },
   other: { icon: File,   color: 'from-slate-500 to-gray-600' },
@@ -123,11 +132,14 @@ const UserPage = () => {
           const act = await api.get('/user/activity', { params: { limit: 20, status: '' } })
           setLogs(act.data.logs || [])
           setFailedCount(act.data.failedCount || 0)
-        } catch {}
-      } catch (err: any) {
+        } catch {
+          // activity feed is supplementary — usage data still renders without it
+        }
+      } catch (err) {
+        const apiErr = toApiError(err)
         console.error('Failed to fetch user usage:', err)
-        setError(err.response?.data?.error || 'Failed to load usage data')
-        if (err.response?.status === 401) navigate('/login')
+        setError(apiErr.response?.data?.error || 'Failed to load usage data')
+        if (apiErr.response?.status === 401) navigate('/login')
       } finally {
         setLoading(false)
       }
@@ -420,7 +432,7 @@ const UserPage = () => {
                           <span className={`px-1.5 py-0.5 rounded text-[10px] ${l.status==='failed' ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white'}`}>{l.status}</span>
                           {l.action} <span className="font-normal" style={{ color:'var(--text-secondary)' }}>{l.method} {l.path}</span>
                         </p>
-                        {l.details && <p className="text-xs truncate mt-1" style={{ color:'var(--text-secondary)' }}>{typeof l.details==='string' ? l.details : JSON.stringify(l.details).slice(0,120)}</p>}
+                        {l.details ? <p className="text-xs truncate mt-1" style={{ color:'var(--text-secondary)' }}>{String(typeof l.details === 'string' ? l.details : JSON.stringify(l.details)).slice(0, 120)}</p> : null}
                       </div>
                       <span className="text-xs shrink-0" style={{ color:'var(--text-secondary)' }}>{new Date(l.createdAt).toLocaleString()}</span>
                     </div>

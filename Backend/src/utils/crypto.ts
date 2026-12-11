@@ -37,7 +37,9 @@ export function encryptSecret(plain?: string): string {
 export function decryptSecret(value?: string): string | null {
   if (!value || !value.startsWith(ENCRYPTED_PREFIX)) return null
   try {
-    const [, ivB64, tagB64, ctB64] = value.split(':')
+    const parts = value.slice(ENCRYPTED_PREFIX.length).split(':')
+    if (parts.length !== 3) return null
+    const [ivB64, tagB64, ctB64] = parts
     const decipher = crypto.createDecipheriv('aes-256-gcm', KEY, Buffer.from(ivB64, 'base64'))
     decipher.setAuthTag(Buffer.from(tagB64, 'base64'))
     return Buffer.concat([

@@ -2,9 +2,23 @@ import { useRef, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, FileSpreadsheet, Image as ImageIcon, File as FileIcon } from 'lucide-react'
 import { sendMsg, stopMsg, branchMsg, getMsgs } from '../../API/Msg'
+import type { StreamMessage, ToolEventPayload, FileInfo } from '../../API/Msg'
 import { uploadFile, deleteFileFromRAG } from '../../API/File'
+import type { UploadResponse } from '../../API/File'
 import { createChat } from '../../API/Chat'
 import { useChatStore } from '../../Context/ChatContext'
+import type { Message } from '../../Context/ChatContext'
+
+const toErrorInfo = (err: unknown): { name: string; message: string } => {
+  if (typeof err === 'object' && err !== null) {
+    const e = err as { name?: unknown; message?: unknown }
+    return {
+      name: typeof e.name === 'string' ? e.name : '',
+      message: typeof e.message === 'string' ? e.message : '',
+    }
+  }
+  return { name: '', message: typeof err === 'string' ? err : '' }
+}
 
 // Token counting utility (approximate: 1 token ≈ 4 characters)
 const MAX_TOKENS = 400
@@ -80,11 +94,6 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
     }
   }, [])
 
-  const handleInputLimit = (value: string) => {
-    const trimmed = trimToTokenLimit(value)
-    setInput(trimmed)
-  }
-
   const clearStaging = () => {
     setPendingFile(null)
     setPendingCode(null)
@@ -133,7 +142,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
   const handleFileUpload = async (
     file: File,
     targetChatId: string,
-    onUploaded: (data: any) => void
+    onUploaded: (data: UploadResponse) => void
   ): Promise<string | null> => {
     if (!file || !targetChatId || uploadingRef.current) return null
     setUploadingSync(true)
@@ -149,11 +158,12 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         onUploaded(res)
       }
       return null
-    } catch (err: any) {
-      if (err.name !== 'AbortError' && err.name !== 'CanceledError') {
-        const serverMsg = err?.response?.data?.error
+    } catch (err) {
+      const error = toErrorInfo(err)
+      const serverMsg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
+      if (error.name !== 'AbortError' && error.name !== 'CanceledError') {
         console.error(err)
-        const message = serverMsg || err.message || 'File upload encountered an error.'
+        const message = serverMsg || error.message || 'File upload encountered an error.'
         setErrorMessage(message)
         return message
       }
@@ -167,7 +177,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
   const sendMessage = async (
     forcedContent?: string,
     passedChatId?: string,
-    uploadedFileInfo?: any,
+    uploadedFileInfo?: FileInfo,
     uploadedFileContent?: string,
     optimisticMsgId?: string,
     customParentId?: string,
@@ -220,15 +230,14 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           appendToken(targetChatId, streamingId, token, customThreadRootId, currentUserMsgId)
         },
 
-        (userMsg: any) => {
+        (userMsg: StreamMessage) => {
           userMsgPersisted = true
           const confirmedId = userMsg._id || effectiveOptimisticId || crypto.randomUUID()
           currentUserMsgId = confirmedId
-          const confirmedMsg = {
+          const confirmedMsg: Message = {
             _id: confirmedId,
-            role: 'user' as const,
+            role: 'user',
             content: userMsg.content || uploadedFileContent || content,
-            text: userMsg.text,
             fileInfo: userMsg.fileInfo || uploadedFileInfo,
             file: userMsg.file ?? uploadedFileContent,
             parentId: userMsg.parentId !== undefined ? userMsg.parentId : (customParentId || null),
@@ -245,7 +254,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           updateMessage(targetChatId, streamingId, { parentId: confirmedId })
         },
 
-        (toolPayload: any) => {
+        (toolPayload: ToolEventPayload) => {
           const tool = toolPayload?.tool_call ?? toolPayload
           const toolName = tool?.name ?? tool?.tool ?? 'unknown'
           const toolId = tool?.id ?? toolName
@@ -268,7 +277,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           }, customThreadRootId, currentUserMsgId)
         },
 
-        async (assistantMsg: any) => {
+        async (assistantMsg: StreamMessage) => {
           setActiveTool(null)
           updateMessage(targetChatId, streamingId, assistantMsg)
           const isThreadMessage = !!(assistantMsg.threadRootId || customThreadRootId)
@@ -307,19 +316,20 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         customThreadRootId,
         selectedModel !== 'small' && researchPaperMode
       )
-    } catch (err: any) {
+    } catch (err) {
       // Network drops (internet disconnect) throw TypeError/NetworkError — treat
       // these like an abort: clean up silently so the user can retry immediately
       // without being blocked by the error banner.
-      const isNetworkError = err.name === 'TypeError' || err.name === 'NetworkError' || err.message === 'Failed to fetch'
-      if (err.name !== 'AbortError' && !isNetworkError) {
+      const error = toErrorInfo(err)
+      const isNetworkError = error.name === 'TypeError' || error.name === 'NetworkError' || error.message === 'Failed to fetch'
+      if (error.name !== 'AbortError' && !isNetworkError) {
         console.error(err)
-        setErrorMessage(err.message || 'An unexpected engine execution fault occurred.')
+        setErrorMessage(error.message || 'An unexpected engine execution fault occurred.')
       } else {
-        console.warn('[useSendMessage] Stream interrupted (network/abort):', err.message)
+        console.warn('[useSendMessage] Stream interrupted (network/abort):', error.message)
       }
-      if (err.name === 'AbortError') {
-        const existingStream = getMessages(targetChatId).find((m: any) => m._id === streamingId)
+      if (error.name === 'AbortError') {
+        const existingStream = getMessages(targetChatId).find((m) => m._id === streamingId)
         if (existingStream) {
           updateMessage(targetChatId, streamingId, { stopped: true })
         } else if (userMsgPersisted) {
@@ -350,7 +360,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
     originalMsgId: string,
     forcedContent?: string,
     passedChatId?: string,
-    uploadedFileInfo?: any,
+    uploadedFileInfo?: FileInfo,
     uploadedFileContent?: string,
   ) => {
     const content = forcedContent ?? input.trim()
@@ -363,12 +373,12 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
     setActiveTool(null)
 
     const allMsgs = getMessages(targetChatId)
-    const origMsg = allMsgs.find((m: any) => m._id === originalMsgId)
+    const origMsg = allMsgs.find((m) => m._id === originalMsgId)
     const branchParentId = origMsg?.parentId || null
     const threadRootId = origMsg?.threadRootId || null
 
     const optimisticId = crypto.randomUUID()
-    let currentUserMsgId = optimisticId
+    let currentUserMsgId: string = optimisticId
 
     appendMessage(targetChatId, {
       _id: optimisticId,
@@ -402,13 +412,13 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           appendToken(targetChatId, streamingId, token, threadRootId, currentUserMsgId)
         },
 
-        (userMsg: any) => {
+        (userMsg: StreamMessage) => {
           userMsgPersisted = true
           const confirmedId = userMsg._id || optimisticId || crypto.randomUUID()
           currentUserMsgId = confirmedId
-          const confirmedMsg = {
+          const confirmedMsg: Message = {
             _id: confirmedId,
-            role: 'user' as const,
+            role: 'user',
             content: userMsg.content || content,
             fileInfo: userMsg.fileInfo || uploadedFileInfo,
             file: userMsg.file ?? uploadedFileContent,
@@ -420,7 +430,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           updateMessage(targetChatId, streamingId, { parentId: confirmedId })
         },
 
-        (toolPayload: any) => {
+        (toolPayload: ToolEventPayload) => {
           const tool = toolPayload?.tool_call ?? toolPayload
           const toolName = tool?.name ?? tool?.tool ?? 'unknown'
           const toolId = tool?.id ?? toolName
@@ -436,7 +446,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           }, threadRootId, currentUserMsgId)
         },
 
-        async (assistantMsg: any) => {
+        async (assistantMsg: StreamMessage) => {
           setActiveTool(null)
           updateMessage(targetChatId, streamingId, assistantMsg)
           if (!assistantMsg.threadRootId && targetChatId === chatId) {
@@ -466,16 +476,17 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         uploadedFileContent,
         selectedModel !== 'small' && researchPaperMode
       )
-    } catch (err: any) {
-      const isNetworkError = err.name === 'TypeError' || err.name === 'NetworkError' || err.message === 'Failed to fetch'
-      if (err.name !== 'AbortError' && !isNetworkError) {
+    } catch (err) {
+      const error = toErrorInfo(err)
+      const isNetworkError = error.name === 'TypeError' || error.name === 'NetworkError' || error.message === 'Failed to fetch'
+      if (error.name !== 'AbortError' && !isNetworkError) {
         console.error(err)
-        setErrorMessage(err.message || 'An unexpected branch error occurred.')
+        setErrorMessage(error.message || 'An unexpected branch error occurred.')
       } else {
-        console.warn('[useSendMessage] Branch stream interrupted (network/abort):', err.message)
+        console.warn('[useSendMessage] Branch stream interrupted (network/abort):', error.message)
       }
-      if (err.name === 'AbortError') {
-        const existingStream = getMessages(targetChatId).find((m: any) => m._id === streamingId)
+      if (error.name === 'AbortError') {
+        const existingStream = getMessages(targetChatId).find((m) => m._id === streamingId)
         if (existingStream) {
           updateMessage(targetChatId, streamingId, { stopped: true })
         } else if (userMsgPersisted) {
@@ -557,7 +568,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         parentId: customParentId || parentNodeId || null,
         threadRootId: customThreadRootId,
         createdAt: new Date().toISOString()
-      } as any)
+      })
       if (!customThreadRootId) {
         setActiveNodeId(targetChatId, optimisticId)
       }
@@ -566,7 +577,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
       // upload succeeds, so a failure never wipes the user's composition.
       setLoading(targetChatId, true)
 
-      let uploadedFileInfo: any = null
+      let uploadedFileInfo: FileInfo | null = null
       let uploadedFileContent: string | undefined = undefined
 
       const uploadError = await handleFileUpload(capturedFile, targetChatId, (data) => {
@@ -655,7 +666,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
 
       // Extract unique sequential non-empty user text messages
       const userMsgs: string[] = []
-      allMsgs?.forEach((m: any) => {
+      allMsgs?.forEach((m) => {
         if (m.role === 'user' && m.content && typeof m.content === 'string' && m.content.trim()) {
           const txt = m.content.trim()
           if (userMsgs[userMsgs.length - 1] !== txt) {
@@ -830,10 +841,13 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
   const formatTime = (date: string) =>
     new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
+  // Clearing the banner on new input is intentional; reacting to errorMessage
+  // itself would immediately dismiss freshly surfaced errors.
   useEffect(() => {
     if (input.trim() && errorMessage) {
       setErrorMessage(null)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [input])
 
   return {

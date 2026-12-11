@@ -1,6 +1,14 @@
 import api from '../Auth/AxiosHelper'
+import type { FileInfo } from './Msg'
 
-export const uploadFile = async (file: File, chatId: string, signal?: AbortSignal) => {
+export interface UploadResponse {
+  fileInfo: FileInfo
+  file?: string
+  indexed?: boolean
+  indexWarning?: string
+}
+
+export const uploadFile = async (file: File, chatId: string, signal?: AbortSignal): Promise<UploadResponse> => {
   const formData = new FormData()
   formData.append('chatId', chatId)
   formData.append('file', file)

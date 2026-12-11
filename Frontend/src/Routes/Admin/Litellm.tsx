@@ -5,8 +5,6 @@ import {
   getLLMStatus, 
   deleteLLMEvent, 
   clearAllLLMEvents,
-  deleteToolCallLog,
-  clearAllToolCallLogs,
 } from '../../API/Admin/AdminLlm'
 import type { 
   ModelStat, 
@@ -15,8 +13,9 @@ import type {
 import { HealthOverview } from '../../Components/Admin/HealthOverview'
 import { ModelCard } from '../../Components/Admin/ModalCard'
 import { EventsLogTable } from '../../Components/Admin/EventsLogTable'
-import { AgentToolsPanel } from '../../Components/Admin/AgentToolsPanel'
-import { getAgentToolCalls, getAgentToolStats } from '../../API/Admin/AdminLlm'
+
+const errorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : typeof err === 'string' ? err : ''
 
 interface LLMStatus {
   model_stats: Record<string, ModelStat>
@@ -31,11 +30,6 @@ interface Props {
 const LLMTab = ({ onExpired }: Props) => {
   const [status, setStatus] = useState<LLMStatus | null>(null)
   const [events, setEvents] = useState<LLMEvent[]>([])
-  const [toolLogs, setToolLogs] = useState<any[]>([])
-  const [toolStats, setToolStats] = useState<any[]>([])
-  const [toolStatusFilter, setToolStatusFilter] = useState<'running'|'completed'|'failed'|''>('')
-  const [toolNameFilter, setToolNameFilter] = useState('')
-  const [toolUserFilter, setToolUserFilter] = useState('')
   const [llmUserFilter, setLlmUserFilter] = useState('')
   
   const [loadingStatus, setLoadingStatus] = useState(true)
@@ -51,8 +45,8 @@ const LLMTab = ({ onExpired }: Props) => {
   const [modelFilter, setModelFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
 
-  const handleError = useCallback((err: any) => {
-    const msg = err.message?.toLowerCase() || ''
+  const handleError = useCallback((err: unknown) => {
+    const msg = errorMessage(err).toLowerCase()
     const isAuthError = msg.includes('expired') || msg.includes('unauthorized') || msg.includes('denied')
 
     if (isAuthError) {
@@ -60,7 +54,7 @@ const LLMTab = ({ onExpired }: Props) => {
       sessionStorage.removeItem('accessToken')
       onExpired()
     } else {
-      setError(err.message || 'System failed to parse operational logs.')
+      setError(errorMessage(err) || 'System failed to parse operational logs.')
     }
   }, [onExpired])
 
@@ -68,7 +62,7 @@ const LLMTab = ({ onExpired }: Props) => {
     setLoadingStatus(true)
     try {
       setStatus(await getLLMStatus())
-    } catch (err: any) {
+    } catch (err) {
       handleError(err)
     } finally {
       setLoadingStatus(false)
@@ -91,7 +85,7 @@ const LLMTab = ({ onExpired }: Props) => {
         status_code: event.error_details?.status_code ?? null
       }))
       setEvents(normalizedEvents)
-    } catch (err: any) {
+    } catch (err) {
       handleError(err)
     } finally {
       setLoadingEvents(false)
@@ -103,7 +97,7 @@ const LLMTab = ({ onExpired }: Props) => {
     try {
       await deleteLLMEvent(id)
       setEvents(prev => prev.filter(e => e._id !== id))
-    } catch (err: any) {
+    } catch (err) {
       handleError(err)
     }
   }
@@ -118,51 +112,18 @@ const LLMTab = ({ onExpired }: Props) => {
         username: llmUserFilter || undefined,
       })
       setEvents([])
-    } catch (err: any) {
+    } catch (err) {
       handleError(err)
     }
   }
-
-  // Tool call delete/clear
-  const handleDeleteToolLog = async (id: string) => {
-    try {
-      await deleteToolCallLog(id)
-      setToolLogs(prev => prev.filter((l: any) => l._id !== id))
-    } catch (err: any) {
-      handleError(err)
-    }
-  }
-
-  const handleClearAllToolLogs = async () => {
-    try {
-      await clearAllToolCallLogs({
-        tool_name: toolNameFilter || undefined,
-        tool_status: toolStatusFilter || undefined,
-        username: toolUserFilter || undefined,
-      })
-      setToolLogs([])
-    } catch (err: any) {
-      handleError(err)
-    }
-  }
-
-  const fetchTools = useCallback(async () => {
-    try {
-      const [calls, stats] = await Promise.all([getAgentToolCalls({ limit: 50 }), getAgentToolStats()])
-      setToolLogs(calls.data || [])
-      setToolStats(stats.stats || [])
-    } catch {}
-  }, [])
 
   useEffect(() => { fetchStatus() }, [fetchStatus])
   useEffect(() => { fetchEvents() }, [fetchEvents])
-  useEffect(() => { fetchTools() }, [fetchTools])
 
   const handleRefresh = () => {
     setError('')
     fetchStatus()
     fetchEvents()
-    fetchTools()
   }
 
   const topStats = useMemo(() => {

@@ -1,137 +1,25 @@
+"""Document indexing, retrieval, and deletion for per-chat Qdrant collections."""
+
 import asyncio
+
 from cachetools import LRUCache
 from langchain_core.documents import Document
 from langchain_qdrant import QdrantVectorStore  # type: ignore
-from qdrant_client import QdrantClient  # type: ignore
 from qdrant_client.models import (  # type: ignore
-    Distance,
     FieldCondition,
     Filter,
     FilterSelector,
     MatchValue,
-    VectorParams,
 )
 
-from config import settings, TOP_K_RESULTS
-from lib.litellm_config import get_current_config
-from services.embeddings import get_embeddings
+from config import TOP_K_RESULTS
 
-EMBED_TIER = "free-embed"
-
-# ---------------------------------------------------------------------------
-# Singleton Qdrant Client Initialization & Metadata
-# ---------------------------------------------------------------------------
-_qdrant_client: QdrantClient | None = None
-_vector_size: int | None = None
-_vector_size_key: str | None = None
-
-
-def get_client() -> QdrantClient:
-    global _qdrant_client
-    if _qdrant_client is None:
-        _qdrant_client = QdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY)
-        print(f"[VectorStore] Connected to Qdrant at {settings.QDRANT_URL}")
-    return _qdrant_client
-
-
-def get_collection_name(chat_id: str) -> str:
-    """Computes the physical collection name in Qdrant."""
-    return f"{settings.QDRANT_COLLECTION_PREFIX}_{chat_id}" if chat_id else settings.QDRANT_COLLECTION_PREFIX
-
-
-def _embed_signature() -> str:
-    """Signature of the live embeddings model (name + base URL), so the cached
-    vector dimension is invalidated whenever the admin switches providers."""
-    for entry in get_current_config().get("model_list", []):
-        if entry.get("model_name") == EMBED_TIER:
-            p = entry.get("litellm_params", {}) or {}
-            return f"{p.get('model')}|{p.get('api_base')}"
-    return ""
-
-
-def _get_vector_size() -> int:
-    global _vector_size, _vector_size_key
-    sig = _embed_signature()
-    if _vector_size is None or sig != _vector_size_key:
-        _vector_size = len(get_embeddings().embed_query("ping"))
-        _vector_size_key = sig
-        print(f"[VectorStore] Detected embedding dimension: {_vector_size}")
-    return _vector_size
-
-
-def embed_vector_info() -> dict:
-    """Dimension of the live embeddings model vs. dimensions of existing Qdrant
-    collections. Used so the admin is warned when a configured embedding model
-    would not be compatible with already-indexed documents."""
-    model = _embed_signature() or None
-
-    dimension = None
-    error: str | None = None
-    try:
-        dimension = _get_vector_size()
-    except Exception as e:
-        error = str(e).splitlines()[0][:300]
-
-    indexed_collections = 0
-    indexed_dimensions: list[int] = []
-    try:
-        cols = get_client().get_collections().collections
-        indexed_collections = len(cols)
-        seen = set()
-        for c in cols:
-            try:
-                info = get_client().get_collection(c.name)
-                vs = info.config.params.vectors
-                if isinstance(vs, dict):
-                    sizes = [v.get("size") for v in vs.values() if v]
-                else:
-                    sizes = [getattr(vs, "size", None)]
-                for s in sizes:
-                    if s:
-                        seen.add(int(s))
-            except Exception:
-                continue
-        indexed_dimensions = sorted(seen)
-    except Exception as e:
-        if error is None:
-            error = str(e).splitlines()[0][:300]
-
-    return {
-        "model": model,
-        "dimension": dimension,
-        "error": error,
-        "indexed_collections": indexed_collections,
-        "indexed_dimensions": indexed_dimensions,
-    }
-
-
-def collection_exists(name: str) -> bool:
-    return any(c.name == name for c in get_client().get_collections().collections)
-
-
-def ensure_collection(name: str) -> None:
-    if not collection_exists(name):
-        get_client().create_collection(
-            collection_name=name,
-            vectors_config=VectorParams(size=_get_vector_size(), distance=Distance.COSINE),
-        )
-        print(f"[VectorStore] Created Qdrant collection '{name}'")
-
-
-def type_filter(doc_type: str) -> Filter:
-    return Filter(
-        must=[FieldCondition(key="metadata.type", match=MatchValue(value=doc_type))]
-    )
-
-
-def instantiate_vector_store(collection_name: str) -> QdrantVectorStore:
-    """Wraps Qdrant client into LangChain interface."""
-    return QdrantVectorStore(
-        client=get_client(),
-        collection_name=collection_name,
-        embedding=get_embeddings(),
-    )
-
+from .client import (
+    collection_exists,
+    get_client,
+    get_collection_name,
+    instantiate_vector_store,
+)
 
 # ---------------------------------------------------------------------------
 # Locks and Memory Cache Configuration
