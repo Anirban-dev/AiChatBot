@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react'
 import { Send, Square, Paperclip, X, AlertTriangle, Cpu, Image, FileText, Camera, Code, Mic, Loader2, GraduationCap } from 'lucide-react'
 import { ModelSelector } from './ModelSelector'
-import { transcribeAudio, getSpeechStatus, refineTranscript } from '../API/Speech'
+import { transcribeAudio, getSpeechStatus } from '../API/Speech'
 
 interface SpeechResult {
   transcript: string
@@ -53,7 +53,7 @@ const toErrorInfo = (err: unknown): { name: string; message: string } => {
 
 interface MsgChatInputProps {
   input: string
-  setInput: (value: string) => void
+  setInput: (value: string | ((prev: string) => string)) => void
   loading: boolean
   uploading: boolean
   errorMessage: string | null
@@ -119,7 +119,6 @@ export const MsgChatInput = ({
   const [fileAcceptType, setFileAcceptType] = useState<string>('.*')
   const [isRecording, setIsRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
-  const [refining, setRefining] = useState(false)
   // Live interim transcript shown while speaking
   const [interimText, setInterimText] = useState<string>('')
   // Animated audio level bars (0–1 per bar)
@@ -134,6 +133,7 @@ export const MsgChatInput = ({
   const audioChunksRef = useRef<Blob[]>([])
   const audioStreamRef = useRef<MediaStream | null>(null)
   const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const focusAfterSpeechRef = useRef(false)
   const analyserRef = useRef<AnalyserNode | null>(null)
   const animFrameRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -142,8 +142,18 @@ export const MsgChatInput = ({
     setEditingFileInputs(prev => prev.filter((_, i) => i !== index))
   }
 
-  const speechBusy = isRecording || transcribing || refining
+  const speechBusy = isRecording || transcribing
   const voiceDetected = isRecording && (interimText.trim().length > 0 || audioLevels.some(level => level > 0.18))
+
+  useEffect(() => {
+    if (!speechBusy && focusAfterSpeechRef.current) {
+      focusAfterSpeechRef.current = false
+      // Wait for textarea to mount after conditional render.
+      requestAnimationFrame(() => {
+        textareaRef.current?.focus()
+      })
+    }
+  }, [speechBusy])
 
   // Auto-resize message text box console
   useEffect(() => {
@@ -217,21 +227,28 @@ export const MsgChatInput = ({
     setAudioLevels([0.2, 0.4, 0.3, 0.5, 0.2])
   }
 
+  const stopMicTracks = () => {
+    audioStreamRef.current?.getTracks().forEach((track: MediaStreamTrack) => track.stop())
+    audioStreamRef.current = null
+    stopLevelAnimation()
+    audioCtxRef.current?.close().catch(() => {})
+    audioCtxRef.current = null
+    analyserRef.current = null
+  }
+
   const handleMicClick = async () => {
     if (isRecording) {
-      // Stop everything
+      // Stop recording; onstop will send the full audio in ONE request.
       speechRecognitionRef.current?.stop()
       speechRecognitionRef.current = null
-      stopLevelAnimation()
-      audioCtxRef.current?.close().catch(() => {})
-      audioCtxRef.current = null
-      analyserRef.current = null
       const recorder = mediaRecorderRef.current
       if (recorder && recorder.state !== 'inactive') {
         recorder.stop()
       } else {
+        stopMicTracks()
         setIsRecording(false)
         setInterimText('')
+        focusAfterSpeechRef.current = true
       }
       return
     }
@@ -242,11 +259,9 @@ export const MsgChatInput = ({
     try {
       const configured = await getSpeechStatus()
       if (!configured) {
-        if (setErrorMessage) {
-          setErrorMessage('Speech-to-text is not configured yet. Ask an administrator to add a Speech (ASR) provider under Admin → AI APIs.')
-        } else {
-          alert('Speech-to-text is not configured yet. Ask an administrator to add a Speech (ASR) provider.')
-        }
+        const msg = 'Speech-to-text is not configured yet. Ask an administrator to add a Speech (ASR) provider under Admin → AI APIs.'
+        if (setErrorMessage) setErrorMessage(msg)
+        else alert(msg)
         return
       }
     } catch (err) {
@@ -257,8 +272,9 @@ export const MsgChatInput = ({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       audioStreamRef.current = stream
       audioChunksRef.current = []
+      setInterimText('')
 
-      // ── Audio level analyser for waveform bars ───────────────────────────────
+      // ── Audio level analyser for waveform bars (cosmetic) ────────────────────
       try {
         const ctx = new AudioContext()
         audioCtxRef.current = ctx
@@ -269,46 +285,49 @@ export const MsgChatInput = ({
         analyserRef.current = analyser
         startLevelAnimation(analyser)
       } catch {
-        // non-fatal — waveform is cosmetic
+        // non-fatal
       }
 
-      // ── Web Speech API for live interim transcript display ───────────────────
+      // ── Web Speech API for live interim transcript display only ──────────────
       const speechWindow = window as SpeechWindow
       const SpeechRecognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition
       if (SpeechRecognition) {
         const sr = new SpeechRecognition()
         sr.continuous = true
         sr.interimResults = true
-        sr.lang = 'en-US'
+        sr.lang = navigator.language || 'en-US'
         sr.onresult = (event) => {
           let interim = ''
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            if (!event.results[i].isFinal) interim += event.results[i][0].transcript
+          let finals = ''
+          for (let i = 0; i < event.results.length; i++) {
+            const result = event.results[i]
+            const text = result?.[0]?.transcript || ''
+            if (result.isFinal) finals += text
+            else if (i >= event.resultIndex) interim += text
           }
-          setInterimText(interim)
+          setInterimText((finals + interim).trim())
         }
-        sr.onerror = () => { /* silent — backend STT is the source of truth */ }
+        sr.onerror = () => { /* silent — server STT is the source of truth */ }
         sr.start()
         speechRecognitionRef.current = sr
       }
 
-      // ── MediaRecorder for actual audio blob → backend STT ───────────────────
+      // ── Record until Stop, then send ONE full audio blob to STT ──────────────
       const recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : undefined })
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data)
       }
       recorder.onstop = async () => {
-        stream.getTracks().forEach((track: MediaStreamTrack) => track.stop())
-        audioStreamRef.current = null
-        stopLevelAnimation()
-        audioCtxRef.current?.close().catch(() => {})
-        audioCtxRef.current = null
+        stopMicTracks()
         setIsRecording(false)
         setInterimText('')
 
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' })
         audioChunksRef.current = []
-        if (blob.size === 0) return
+        if (blob.size === 0) {
+          focusAfterSpeechRef.current = true
+          return
+        }
         await sendToStt(blob)
       }
       mediaRecorderRef.current = recorder
@@ -328,11 +347,8 @@ export const MsgChatInput = ({
       } else if (name === 'NotReadableError' || name === 'TrackStartError' || name.includes('in use')) {
         reason = 'The microphone is already in use by another application. Close it and try again.'
       }
-      if (setErrorMessage) {
-        setErrorMessage(reason)
-      } else {
-        alert(reason)
-      }
+      if (setErrorMessage) setErrorMessage(reason)
+      else alert(reason)
     }
   }
 
@@ -341,21 +357,7 @@ export const MsgChatInput = ({
     try {
       const rawText = (await transcribeAudio(blob)).trim()
       if (!rawText) return
-
-      // Clean up the transcript with the fast text LLM (small/summary) so the
-      // user gets a ready-to-send prompt. Falls back to the raw transcript.
-      setTranscribing(false)
-      setRefining(true)
-      let finalText = rawText
-      try {
-        finalText = (await refineTranscript(rawText)).trim() || rawText
-      } catch (refineErr) {
-        console.warn('Transcript refine failed, using raw transcript', refineErr)
-        finalText = rawText
-      }
-
-      setInput(input.trim() ? `${input.trim()} ${finalText}` : finalText)
-      textareaRef.current?.focus()
+      setInput((prev) => (prev.trim() ? `${prev.trim()} ${rawText}` : rawText))
     } catch (err) {
       console.error('Speech-to-text failed', err)
       if (setErrorMessage) {
@@ -365,7 +367,7 @@ export const MsgChatInput = ({
       }
     } finally {
       setTranscribing(false)
-      setRefining(false)
+      focusAfterSpeechRef.current = true
     }
   }
 
@@ -379,66 +381,6 @@ export const MsgChatInput = ({
     >
       <div className="relative max-w-4xl mx-auto">
 
-        {/* ── Voice Recording Overlay ───────────────────────────────────────── */}
-        {speechBusy && (
-          <div className="absolute bottom-full left-0 right-0 mb-2 z-40 animate-in fade-in slide-in-from-bottom-3 duration-200">
-            <div
-              className="flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg border"
-              style={{
-                background: isRecording
-                  ? (voiceDetected
-                      ? 'linear-gradient(135deg, rgba(59,130,246,0.10) 0%, rgba(99,102,241,0.06) 100%)'
-                      : 'linear-gradient(135deg, rgba(239,68,68,0.08) 0%, rgba(220,38,38,0.04) 100%)')
-                  : 'linear-gradient(135deg, rgba(59,130,246,0.08) 0%, rgba(37,99,235,0.04) 100%)',
-                borderColor: isRecording
-                  ? (voiceDetected ? 'rgba(99,102,241,0.30)' : 'rgba(239,68,68,0.25)')
-                  : 'rgba(59,130,246,0.25)',
-                backdropFilter: 'blur(12px)',
-                backgroundColor: 'var(--bg-card)',
-              }}
-            >
-              <div className="relative shrink-0">
-                <div className={`h-2.5 w-2.5 rounded-full ${isRecording ? (voiceDetected ? 'bg-indigo-500' : 'bg-red-500') : 'bg-blue-500'}`} />
-                {isRecording && <div className={`absolute inset-0 rounded-full animate-ping opacity-60 ${voiceDetected ? 'bg-indigo-500' : 'bg-red-500'}`} />}
-              </div>
-
-              {isRecording ? (
-                <div className="flex items-end gap-[3px] h-6 shrink-0">
-                  {audioLevels.map((level, i) => (
-                    <div key={i} className={`w-1 rounded-full transition-all duration-75 ${voiceDetected ? 'bg-indigo-500' : 'bg-red-400'}`} style={{ height: `${Math.max(18, level * 100)}%` }} />
-                  ))}
-                </div>
-              ) : (
-                <div className="flex items-end gap-[3px] h-6 shrink-0">
-                  {[0.6, 0.9, 0.7, 1, 0.5].map((h, i) => (
-                    <div key={i} className="w-1 rounded-full bg-blue-500" style={{ height: `${h * 100}%`, animation: `pulse 0.8s ease-in-out ${i * 0.12}s infinite alternate` }} />
-                  ))}
-                </div>
-              )}
-
-              <div className="flex-1 min-w-0">
-                <p className={`text-xs font-semibold ${isRecording ? (voiceDetected ? 'text-indigo-600 dark:text-indigo-400' : 'text-red-600 dark:text-red-400') : 'text-blue-600 dark:text-blue-400'}`}>
-                  {refining ? 'Cleaning transcript with AI…' : transcribing ? 'Transcribing your voice…' : voiceDetected ? 'Listening…' : 'Speak now — tap mic or Stop when done'}
-                </p>
-                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
-                  {isRecording
-                    ? (interimText ? `"${interimText}"` : 'Voice input is active. The prompt box is locked until you finish.')
-                    : 'Your message will appear in the input box for review before sending.'}
-                </p>
-              </div>
-
-              {isRecording && (
-                <button
-                  onClick={handleMicClick}
-                  className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white text-xs font-semibold transition-all shadow-sm hover:shadow-md ${voiceDetected ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-red-600 hover:bg-red-500'}`}
-                >
-                  <div className="h-2 w-2 rounded-sm bg-white" />
-                  Stop
-                </button>
-              )}
-            </div>
-          </div>
-        )}
 
         {/* File Attachment Upload Preview Box */}
         {previewUrl && (
@@ -534,10 +476,12 @@ export const MsgChatInput = ({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`flex items-end gap-2 rounded-2xl border px-3 py-2.5 shadow-sm transition-all focus-within:ring-1 focus-within:ring-amber-400/30 ${errorMessage ? 'border-red-300 dark:border-red-900/60' : ''}`}
+          className={`flex items-end gap-2 rounded-2xl border px-3 py-2.5 shadow-sm transition-all ${!speechBusy ? 'focus-within:ring-1 focus-within:ring-amber-400/30' : ''} ${errorMessage ? 'border-red-300 dark:border-red-900/60' : ''}`}
           style={{
-            backgroundColor: 'var(--bg-card)',
-            border: errorMessage ? undefined : `1.5px solid var(--border-medium)`
+            backgroundColor: speechBusy ? (isRecording ? (voiceDetected ? 'rgba(99,102,241,0.04)' : 'rgba(239,68,68,0.03)') : 'rgba(59,130,246,0.03)') : 'var(--bg-card)',
+            border: errorMessage
+              ? undefined
+              : `1.5px solid ${speechBusy ? (isRecording ? (voiceDetected ? 'rgba(99,102,241,0.35)' : 'rgba(239,68,68,0.30)') : 'rgba(59,130,246,0.30)') : 'var(--border-medium)'}`
           }}
         >
           <input 
@@ -547,134 +491,178 @@ export const MsgChatInput = ({
             className="hidden" 
             accept={fileAcceptType} 
           />
-          
-          {/* Attachment Actions Selector Menu */}
-          <div className="relative" ref={menuRef}>
-            <button 
-              onClick={() => !uploading && !errorMessage && !speechBusy && setIsMenuOpen(!isMenuOpen)} 
-              disabled={uploading || !!errorMessage || speechBusy} 
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 mb-0.5 ${
-                isMenuOpen ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-white' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-              }`} 
-              title="Attach features"
-            >
-              <Paperclip size={17} />
-            </button>
 
-            {/* Float Dropdown Action List */}
-            {isMenuOpen && (
-              <div className="absolute bottom-full left-0 mb-2 w-56 bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200">
-                <button onClick={() => triggerNativeUpload('image/*')} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                  <Image size={15} className="text-blue-500" />
-                  <span>Upload image</span>
-                </button>
-                <button onClick={() => triggerNativeUpload('.pdf,.doc,.docx,.txt,.csv,.json')} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                  <FileText size={15} className="text-purple-500" />
-                  <span>Upload document</span>
-                </button>
-                <button onClick={startCamera} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                  <Camera size={15} className="text-emerald-500" />
-                  <span>Photo (Camera snap)</span>
-                </button>
-                <div className="h-px bg-gray-100 dark:bg-gray-700/60 my-1" />
-                <button onClick={() => { setIsMenuOpen(false); setIsCodeModalOpen(true); }} className="w-full px-3 py-2 text-left text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                  <Cpu size={15} className="text-indigo-500" />
-                  <span>Inject Code RAG Context</span>
-                </button>
+          {speechBusy ? (
+            <div className="flex items-center gap-3 w-full min-h-[40px] animate-in fade-in duration-150">
+              <div className="relative shrink-0 ml-1">
+                <div className={`h-2.5 w-2.5 rounded-full ${isRecording ? (voiceDetected ? 'bg-indigo-500' : 'bg-red-500') : 'bg-blue-500'}`} />
+                {isRecording && <div className={`absolute inset-0 rounded-full animate-ping opacity-60 ${voiceDetected ? 'bg-indigo-500' : 'bg-red-500'}`} />}
               </div>
-            )}
-          </div>
 
-          <textarea
-            ref={textareaRef}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onPaste={(e) => { handleTextPaste(e); handlePaste(e); }}
-            disabled={!!errorMessage || speechBusy}
-            placeholder={
-              errorMessage
-                ? "Resolve engine block exception to continue..."
-                : speechBusy
-                  ? (isRecording ? "Listening… prompt will unlock when you stop" : "Processing voice…")
-                  : "Message…"
-            }
-            rows={1}
-            className="flex-1 bg-transparent resize-none outline-none text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 max-h-40 py-0.5 leading-relaxed disabled:opacity-50"
-          />
-          {/* Token count indicator */}
-          <div className="text-[10px] text-gray-400 dark:text-gray-500 whitespace-nowrap ml-2 shrink-0">
-            {tokenCount} tokens
-          </div>
-
-          {/* Combined Tier Selector & Action Trigger Wrapper Group */}
-          <div className="flex items-center gap-2 shrink-0 mb-0.5">
-            {selectedModel !== 'small' && onToggleResearchPaperMode && (
-              <button
-                type="button"
-                onClick={onToggleResearchPaperMode}
-                disabled={loading || uploading || speechBusy}
-                aria-pressed={researchPaperMode}
-                title={
-                  researchPaperMode
-                    ? 'Research Paper Mode ON: SearXNG searches only academic research papers'
-                    : 'Research Paper Mode OFF: click to restrict SearXNG to research papers only'
-                }
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-xs sm:text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                  researchPaperMode
-                    ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-400 dark:border-indigo-500/60 text-indigo-700 dark:text-indigo-300 shadow-xs'
-                    : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
-                }`}
-              >
-                <GraduationCap size={13} />
-                <span className="hidden sm:inline">Papers</span>
-              </button>
-            )}
-
-            <ModelSelector
-              value={selectedModel || 'small'}
-              onChange={setSelectedModel}
-              disabled={loading || uploading || speechBusy}
-              size="compact"
-            />
-
-            {/* Voice → text (ASR) mic button */}
-            <button
-              onClick={handleMicClick}
-              disabled={(transcribing || refining) || !!errorMessage || loading || uploading}
-              className={`relative p-1.5 rounded-lg transition-all duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
-                isRecording
-                  ? 'bg-red-500 hover:bg-red-600 text-white shadow-md shadow-red-500/30 scale-110'
-                  : (transcribing || refining)
-                  ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30'
-                  : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-              }`}
-              title={isRecording ? 'Stop recording & transcribe' : (transcribing || refining) ? 'Processing voice…' : 'Record voice message'}
-            >
-              {(transcribing || refining)
-                ? <Loader2 size={15} className="animate-spin" />
-                : <Mic size={15} />
-              }
-              {isRecording && (
-                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-red-300 animate-ping" />
+              {isRecording ? (
+                <div className="flex items-end gap-[3px] h-7 shrink-0">
+                  {audioLevels.map((level, i) => (
+                    <div key={i} className={`w-1 rounded-full transition-all duration-75 ${voiceDetected ? 'bg-indigo-500' : 'bg-red-400'}`} style={{ height: `${Math.max(18, level * 100)}%` }} />
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-end gap-[3px] h-7 shrink-0">
+                  {[0.6, 0.9, 0.7, 1, 0.5].map((h, i) => (
+                    <div key={i} className="w-1 rounded-full bg-blue-500" style={{ height: `${h * 100}%`, animation: `pulse 0.8s ease-in-out ${i * 0.12}s infinite alternate` }} />
+                  ))}
+                </div>
               )}
-            </button>
 
-            {/* FIXED: The onClick below now routes to stopGeneration when active */}
-            {loading || uploading ? (
-              <button onClick={stopGeneration} className="p-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white transition-colors cursor-pointer" title={uploading ? 'Cancel upload' : 'Stop generation'}>
-                <Square size={15} fill="white" />
-              </button>
-            ) : (
-              <button 
-                onClick={handleSendAction} 
-                disabled={speechBusy || (!input.trim() && !pendingFile && !pendingCode) || !!errorMessage}
-                className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 dark:disabled:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors cursor-pointer"
-              >
-                <Send size={15} />
-              </button>
-            )}
-          </div>
+              <div className="flex-1 min-w-0 py-1">
+                <p className={`text-sm font-semibold ${isRecording ? (voiceDetected ? 'text-indigo-600 dark:text-indigo-400' : 'text-red-600 dark:text-red-400') : 'text-blue-600 dark:text-blue-400'}`}>
+                  {transcribing ? 'Transcribing your voice…' : voiceDetected ? 'Listening…' : 'Speak now — tap Stop when done'}
+                </p>
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                  {isRecording
+                    ? (interimText ? `"${interimText}"` : 'Voice input is active. Your message will appear here after processing.')
+                    : 'Your message will appear in the input box for review before sending.'}
+                </p>
+              </div>
+
+              {isRecording ? (
+                <button
+                  onClick={handleMicClick}
+                  className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-white text-xs font-semibold transition-all shadow-sm hover:shadow-md ${voiceDetected ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-red-600 hover:bg-red-500'}`}
+                  title="Stop recording"
+                >
+                  <div className="h-2 w-2 rounded-sm bg-white" />
+                  Stop
+                </button>
+              ) : (
+                <div className="shrink-0 p-2 rounded-xl bg-blue-500 text-white shadow-sm">
+                  <Loader2 size={16} className="animate-spin" />
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Attachment Actions Selector Menu */}
+              <div className="relative" ref={menuRef}>
+                <button 
+                  onClick={() => !uploading && !errorMessage && !speechBusy && setIsMenuOpen(!isMenuOpen)} 
+                  disabled={uploading || !!errorMessage || speechBusy} 
+                  className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 mb-0.5 ${
+                    isMenuOpen ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-white' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                  }`} 
+                  title="Attach features"
+                >
+                  <Paperclip size={17} />
+                </button>
+
+                {/* Float Dropdown Action List */}
+                {isMenuOpen && (
+                  <div className="absolute bottom-full left-0 mb-2 w-56 bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200">
+                    <button onClick={() => triggerNativeUpload('image/*')} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
+                      <Image size={15} className="text-blue-500" />
+                      <span>Upload image</span>
+                    </button>
+                    <button onClick={() => triggerNativeUpload('.pdf,.doc,.docx,.txt,.csv,.json')} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
+                      <FileText size={15} className="text-purple-500" />
+                      <span>Upload document</span>
+                    </button>
+                    <button onClick={startCamera} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
+                      <Camera size={15} className="text-emerald-500" />
+                      <span>Photo (Camera snap)</span>
+                    </button>
+                    <div className="h-px bg-gray-100 dark:bg-gray-700/60 my-1" />
+                    <button onClick={() => { setIsMenuOpen(false); setIsCodeModalOpen(true); }} className="w-full px-3 py-2 text-left text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
+                      <Cpu size={15} className="text-indigo-500" />
+                      <span>Inject Code RAG Context</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onPaste={(e) => { handleTextPaste(e); handlePaste(e); }}
+                disabled={!!errorMessage || speechBusy}
+                placeholder={errorMessage ? "Resolve engine block exception to continue..." : "Message…"}
+                rows={1}
+                className="flex-1 bg-transparent resize-none outline-none text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 max-h-40 py-0.5 leading-relaxed disabled:opacity-50"
+              />
+              {/* Token count indicator */}
+              <div className="text-[10px] text-gray-400 dark:text-gray-500 whitespace-nowrap ml-2 shrink-0">
+                {tokenCount} tokens
+              </div>
+
+              {/* Combined Tier Selector & Action Trigger Wrapper Group */}
+              <div className="flex items-center gap-2 shrink-0 mb-0.5">
+                {selectedModel !== 'small' && onToggleResearchPaperMode && (
+                  <button
+                    type="button"
+                    onClick={onToggleResearchPaperMode}
+                    disabled={loading || uploading || speechBusy}
+                    aria-pressed={researchPaperMode}
+                    title={
+                      researchPaperMode
+                        ? 'Research Paper Mode ON: SearXNG searches only academic research papers'
+                        : 'Research Paper Mode OFF: click to restrict SearXNG to research papers only'
+                    }
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-xs sm:text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                      researchPaperMode
+                        ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-400 dark:border-indigo-500/60 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                        : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
+                    }`}
+                  >
+                    <GraduationCap size={13} />
+                    <span className="hidden sm:inline">Papers</span>
+                  </button>
+                )}
+
+                <ModelSelector
+                  value={selectedModel || 'small'}
+                  onChange={setSelectedModel}
+                  disabled={loading || uploading || speechBusy}
+                  size="compact"
+                />
+
+                {/* Voice → text (ASR) mic button */}
+                <button
+                  onClick={handleMicClick}
+                  disabled={transcribing || !!errorMessage || loading || uploading}
+                  className={`relative p-1.5 rounded-lg transition-all duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                    isRecording
+                      ? 'bg-red-500 hover:bg-red-600 text-white shadow-md shadow-red-500/30 scale-110'
+                      : transcribing
+                      ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30'
+                      : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                  }`}
+                  title={isRecording ? 'Stop recording & transcribe' : transcribing ? 'Processing voice…' : 'Record voice message'}
+                >
+                  {transcribing
+                    ? <Loader2 size={15} className="animate-spin" />
+                    : <Mic size={15} />
+                  }
+                  {isRecording && (
+                    <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-red-300 animate-ping" />
+                  )}
+                </button>
+
+                {loading || uploading ? (
+                  <button onClick={stopGeneration} className="p-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white transition-colors cursor-pointer" title={uploading ? 'Cancel upload' : 'Stop generation'}>
+                    <Square size={15} fill="white" />
+                  </button>
+                ) : (
+                  <button 
+                    onClick={() => handleSendAction()} 
+                    disabled={speechBusy || (!input.trim() && !pendingFile && !pendingCode) || !!errorMessage}
+                    className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 dark:disabled:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors cursor-pointer"
+                  >
+                    <Send size={15} />
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

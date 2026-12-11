@@ -74,40 +74,4 @@ router.post('/stt', upload.single('file'), midLimiter, async (req: AuthRequest, 
   }
 })
 
-// ── POST /api/speech/refine — clean a raw transcript with a fast text LLM ───
-router.post('/refine', midLimiter, async (req: AuthRequest, res: Response) => {
-  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
-  if (!text) return res.status(400).json({ error: 'No transcript text provided' })
-  if (text.length > 8000) return res.status(400).json({ error: 'Transcript is too long to refine' })
-
-  try {
-    const response = await fetch(`${AI_API}/stt/refine`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal: AbortSignal.timeout(30_000),
-    })
-
-    const raw = await response.text()
-    let json: any = {}
-    try { json = JSON.parse(raw) } catch { }
-
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: json.detail || json.error || `Speech refine service returned ${response.status}`,
-      })
-    }
-
-    return res.json({
-      success: true,
-      text: typeof json.text === 'string' ? json.text : text,
-      refined: Boolean(json.refined),
-      tier: json.tier,
-    })
-  } catch (err) {
-    console.error('[speech.refine]', err)
-    return res.status(502).json({ error: err instanceof Error ? err.message : String(err) })
-  }
-})
-
 export default router

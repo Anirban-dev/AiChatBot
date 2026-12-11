@@ -40,7 +40,15 @@ const trimToTokenLimit = (text: string): string => {
 
 export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = false) => {
   const navigate = useNavigate()
-  const [input, setInput] = useState('')
+  const [input, _setInput] = useState('')
+  const inputRef = useRef('')
+  const setInput = (value: string | ((prev: string) => string)) => {
+    _setInput((prev) => {
+      const next = typeof value === 'function' ? (value as (prev: string) => string)(prev) : value
+      inputRef.current = next
+      return next
+    })
+  }
   const {
     getMessages,
     setMessages,
@@ -512,8 +520,11 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
     }
   }
 
-  const handleSendAction = async (customParentId?: string, customThreadRootId?: string) => {
-    let cachedInput = input.trim()
+  const handleSendAction = async (customParentId?: string | unknown, customThreadRootId?: string) => {
+    // Guard: when used as onClick handler, React passes the MouseEvent as first arg.
+    const parentIdArg = typeof customParentId === 'string' ? customParentId : undefined
+    const threadRootIdArg = typeof customThreadRootId === 'string' ? customThreadRootId : undefined
+    let cachedInput = (inputRef.current || input).trim()
     let fileToUpload = pendingFile
 
     if (loading || uploadingRef.current) return
@@ -565,8 +576,8 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           mimeType: capturedFile.type,
           extension: ext
         },
-        parentId: customParentId || parentNodeId || null,
-        threadRootId: customThreadRootId,
+        parentId: parentIdArg || parentNodeId || null,
+        threadRootId: threadRootIdArg,
         createdAt: new Date().toISOString()
       })
       if (!customThreadRootId) {
@@ -599,7 +610,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
       clearStaging()
       setInput('')
 
-      await sendMessage(cachedInput, targetChatId, uploadedFileInfo, uploadedFileContent, optimisticId, customParentId || parentNodeId || undefined, customThreadRootId)
+      await sendMessage(cachedInput, targetChatId, uploadedFileInfo, uploadedFileContent, optimisticId, parentIdArg || parentNodeId || undefined, threadRootIdArg)
 
     } else {
       const optimisticId = crypto.randomUUID()
@@ -607,15 +618,15 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         _id: optimisticId,
         role: 'user',
         content: cachedInput,
-        parentId: customParentId || parentNodeId || null,
-        threadRootId: customThreadRootId,
+        parentId: parentIdArg || parentNodeId || null,
+        threadRootId: threadRootIdArg,
         createdAt: new Date().toISOString()
       })
       if (!customThreadRootId) {
         setActiveNodeId(targetChatId, optimisticId)
       }
       setInput('')
-      await sendMessage(cachedInput, targetChatId, undefined, undefined, optimisticId, customParentId || parentNodeId || undefined, customThreadRootId)
+      await sendMessage(cachedInput, targetChatId, undefined, undefined, optimisticId, parentIdArg || parentNodeId || undefined, threadRootIdArg)
     }
   }
 

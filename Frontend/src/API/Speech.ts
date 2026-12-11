@@ -1,8 +1,12 @@
 import api from '../Auth/AxiosHelper'
 
+export interface SpeechStatus {
+  configured: boolean
+}
+
 export const getSpeechStatus = async (): Promise<boolean> => {
   const response = await api.get(`/speech/status`)
-  return response.data?.configured ?? false
+  return Boolean(response.data?.configured)
 }
 
 export const transcribeAudio = async (blob: Blob, signal?: AbortSignal): Promise<string> => {
@@ -12,9 +16,4 @@ export const transcribeAudio = async (blob: Blob, signal?: AbortSignal): Promise
 
   const response = await api.post(`/speech/stt`, formData, { signal })
   return (response.data?.text || '').trim()
-}
-
-export const refineTranscript = async (text: string, signal?: AbortSignal): Promise<string> => {
-  const response = await api.post(`/speech/refine`, { text }, { signal })
-  return (response.data?.text || text).trim()
 }
