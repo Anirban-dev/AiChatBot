@@ -39,14 +39,33 @@ async def get_tool_catalog():
     are not registered here yet.
     """
     from tools import registry
+    from lib import agent_config
 
     tools = registry.get_tool_catalog()
+    settings = await agent_config.get_tool_settings()
     return {
         "tools": tools,
         "total": len(tools),
         "source": "native",
         "dynamic_tools_supported": False,
+        "settings": settings,
     }
+
+
+# ── GET /agent/tool-settings — agent/tool runtime settings ────────────────────
+@router.get("/agent/tool-settings")
+async def get_tool_settings():
+    from lib import agent_config
+    return await agent_config.get_tool_settings()
+
+
+# ── PUT /agent/tool-settings — update agent/tool runtime settings ─────────────
+@router.put("/agent/tool-settings")
+async def put_tool_settings(req: dict = Body(...)):
+    from lib import agent_config
+    if "maxToolIterations" not in req:
+        return {"error": "maxToolIterations is required"}
+    return await agent_config.update_tool_settings(req.get("maxToolIterations"))
 
 
 # ── POST /agent/ping-model — test single model availability & validity ────────

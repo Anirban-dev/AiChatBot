@@ -13,8 +13,10 @@ import {
 } from 'lucide-react'
 import {
   getAgentToolCatalog,
+  updateToolSettings,
   type AgentTool,
   type ToolCatalogResponse,
+  type ToolSettings,
 } from '../../API/Admin/AdminTools'
 
 interface Props {
@@ -228,12 +230,22 @@ export const ToolsTab = ({ onExpired }: Props) => {
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All')
+  const [settings, setSettings] = useState<ToolSettings | null>(null)
+  const [maxToolIterations, setMaxToolIterations] = useState<number>(5)
+  const [savingSettings, setSavingSettings] = useState(false)
+  const [settingsMsg, setSettingsMsg] = useState('')
 
   const fetchCatalog = useCallback(async () => {
     setLoading(true)
     setError('')
+    setSettingsMsg('')
     try {
-      setCatalog(await getAgentToolCatalog())
+      const data = await getAgentToolCatalog()
+      setCatalog(data)
+      if (data.settings) {
+        setSettings(data.settings)
+        setMaxToolIterations(data.settings.maxToolIterations)
+      }
     } catch (err) {
       const message = errMessage(err)
       if (isAuthError(message)) onExpired()
@@ -264,6 +276,23 @@ export const ToolsTab = ({ onExpired }: Props) => {
       )
     })
   }, [catalog, query, category])
+
+  const saveSettings = async () => {
+    setSavingSettings(true)
+    setSettingsMsg('')
+    try {
+      const saved = await updateToolSettings(maxToolIterations)
+      setSettings(saved)
+      setMaxToolIterations(saved.maxToolIterations)
+      setSettingsMsg('Saved.')
+    } catch (err) {
+      const message = errMessage(err)
+      if (isAuthError(message)) onExpired()
+      else setSettingsMsg(message || 'Failed to save settings.')
+    } finally {
+      setSavingSettings(false)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -343,6 +372,43 @@ export const ToolsTab = ({ onExpired }: Props) => {
           </button>
         </div>
       )}
+
+      {/* Tool runtime settings */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              Tool call limit
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-xl">
+              Max tool-loop iterations per request. When reached, the agent stops calling tools and makes one final synthesis response.
+              Default: {settings?.defaultMaxToolIterations ?? 5}.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={settings?.minMaxToolIterations ?? 1}
+              max={settings?.maxMaxToolIterationsLimit ?? 20}
+              value={maxToolIterations}
+              onChange={e => setMaxToolIterations(Number(e.target.value))}
+              className="w-24 px-3 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/10"
+            />
+            <button
+              onClick={saveSettings}
+              disabled={savingSettings || !settings}
+              className="px-3 py-1.5 text-xs font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50 transition cursor-pointer"
+            >
+              {savingSettings ? 'Saving…' : 'Save'}
+            </button>
+            {settingsMsg && (
+              <span className={`text-[11px] ${settingsMsg === 'Saved.' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                {settingsMsg}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Info banner */}
       {catalog && !catalog.dynamic_tools_supported && (

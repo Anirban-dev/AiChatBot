@@ -182,16 +182,22 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
 
   useEffect(() => {
     if (!chatId || chatId === 'new') return
+    // Avoid wiping in-flight/optimistic messages (e.g. first send after creating a chat).
+    const existing = getMessages(chatId)
+    if (existing && existing.length > 0) return
     const fetchMsgs = async () => {
       try {
         const data = await getMsgs(chatId)
+        // Re-check: don't overwrite messages that appeared while fetching.
+        const current = getMessages(chatId)
+        if (current && current.length > 0) return
         setMessages(chatId, data)
       } catch (err) {
         console.error(err)
       }
     }
     fetchMsgs()
-  }, [chatId, setMessages])
+  }, [chatId, setMessages, getMessages])
 
   // After messages load, apply any pending search-branch navigation:
   // walk from the pending message ID to its leaf descendant (staying on main-timeline)

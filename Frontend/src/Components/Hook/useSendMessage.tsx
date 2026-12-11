@@ -540,6 +540,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
     cachedInput = finalInput
 
     let targetChatId = chatId
+    let isNewChat = false
     if (!targetChatId || targetChatId === 'new') {
       const nameSource = cachedInput || (fileToUpload ? fileToUpload.name : 'New Chat')
       const firstLine = nameSource.split('\n')[0].trim()
@@ -547,7 +548,7 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
       try {
         const newChat = await createChat(title)
         targetChatId = newChat.id
-        navigate(`/${targetChatId}`, { replace: true })
+        isNewChat = true
       } catch (err) {
         console.error('Failed to create new chat:', err)
         setErrorMessage('Failed to create new chat.')
@@ -622,9 +623,10 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
         threadRootId: threadRootIdArg,
         createdAt: new Date().toISOString()
       })
-      if (!customThreadRootId) {
+      if (!threadRootIdArg) {
         setActiveNodeId(targetChatId, optimisticId)
       }
+      if (isNewChat) navigate(`/${targetChatId}`, { replace: true })
       setInput('')
       await sendMessage(cachedInput, targetChatId, undefined, undefined, optimisticId, parentIdArg || parentNodeId || undefined, threadRootIdArg)
     }

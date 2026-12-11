@@ -26,6 +26,7 @@ from tools.guard import ToolExecutionGuard
 from tools.web_search import set_research_paper_mode, reset_research_paper_mode
 from lib.mongodb import chat_logs
 from routes.critiq import run_critiq
+from lib.agent_config import get_max_tool_iterations, DEFAULT_MAX_TOOL_ITERATIONS
 
 router = APIRouter()
 
@@ -35,7 +36,7 @@ _IST  = ZoneInfo("Asia/Kolkata")
 concurrency_limit    = asyncio.Semaphore(CONCURRENT_STREAMS)
 _active_stream_count = 0
 
-MAX_ITERATIONS  = 5
+MAX_ITERATIONS  = DEFAULT_MAX_TOOL_ITERATIONS
 MAX_TOOL_RESULT = 4000
 _WINDOW_SIZE    = 10
 
@@ -264,13 +265,14 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
             # ── ALL MODES: stream and run tool calls (small has no tools) ──
             tool_schemas = build_tool_schemas(mode, vector_db_available)
             tool_kwargs = {"tools": tool_schemas, "tool_choice": "auto"} if tool_schemas else {}
+            max_iterations = await get_max_tool_iterations()
             tool_guard = ToolExecutionGuard(max_calls_per_tool=3)
-            for iteration in range(MAX_ITERATIONS):
+            for iteration in range(max_iterations):
                 st = active_streams.get(chat_id)
                 if st is None or not st.active:
                     return
 
-                _log.info(f"[LLM Call] iteration={iteration+1}/{MAX_ITERATIONS} tier={target_model} chat={chat_id}")
+                _log.info(f"[LLM Call] iteration={iteration+1}/{max_iterations} tier={target_model} chat={chat_id}")
 
                 stream = await client.chat.completions.create(
                     model=target_model,
@@ -530,7 +532,7 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                     })
 
             else:
-                _log.warning(f"[Generate] Hit MAX_ITERATIONS={MAX_ITERATIONS}; running final synthesis without tools chat={chat_id}")
+                _log.warning(f"[Generate] Hit max tool iterations={max_iterations}; running final synthesis without tools chat={chat_id}")
                 messages.append({
                     "role": "system",
                     "content": (
