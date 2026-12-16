@@ -44,7 +44,7 @@ _NATIVE_TOOL_META: dict[str, dict] = {
         "category": "Compute",
         "module": "tools/run_python.py",
         "requires": [],
-        "notes": "Runs code in the hardened offline Docker sandbox (10s limit).",
+        "notes": "Runs code in the user browser via Pyodide (WebAssembly, offline).",
     },
     "vector_db_search": {
         "category": "Documents",

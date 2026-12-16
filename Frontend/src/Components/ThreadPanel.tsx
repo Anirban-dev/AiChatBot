@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { X, MessageSquare, CornerDownRight, Send, Square, Cpu, ChevronLeft, ChevronRight, Plus, Trash2, GraduationCap } from 'lucide-react'
+import { X, MessageSquare, CornerDownRight, Send, Square, ChevronLeft, ChevronRight, Plus, Trash2, GraduationCap } from 'lucide-react'
 import { MessageBubble } from './MessageBubble'
 import type { EditingFile } from './MessageBubble'
-import { ThinkingIndicator } from './ThinkingIndicator'
+import { ThinkingIndicator, ToolActivity } from './ThinkingIndicator'
 import { useSendMessage } from './Hook/useSendMessage'
 import { useChatStore } from '../Context/ChatContext'
 import type { Message } from '../Context/ChatContext'
@@ -263,7 +263,12 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
   }
 
   const lastMsg = threadMessages[threadMessages.length - 1]
-  const isStreaming = lastMsg?.role === 'assistant' && ((lastMsg?.content?.length ?? 0) > 0 || (lastMsg?.reasoning?.length ?? 0) > 0)
+  const isStreaming = lastMsg?.role === 'assistant' && (
+    (lastMsg?.content?.length ?? 0) > 0 ||
+    (lastMsg?.reasoning?.length ?? 0) > 0 ||
+    (lastMsg?.toolCalls?.length ?? 0) > 0 ||
+    (lastMsg?.thinkingSteps?.length ?? 0) > 0
+  )
   // Typing indicator only shows in THIS thread's panel:
   // loading is active AND the most recent message in this thread is a user message
   // (i.e. the assistant reply hasn't arrived yet).
@@ -394,7 +399,7 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
       {/* Thread Content */}
       <div
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-4 space-y-5 min-h-0"
+        className="flex-1 overflow-y-auto [overflow-anchor:none] p-4 space-y-5 min-h-0"
       >
         {/* Root Message Anchor */}
         <div
@@ -468,21 +473,13 @@ export const ThreadPanel: React.FC<ThreadPanelProps> = ({
         )}
 
         {showTypingIndicator && (
-          <div className="flex items-end gap-2.5 animate-in fade-in duration-200">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs shrink-0 mb-0.5 shadow-sm">✦</div>
-            <div
-              className="px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm max-w-[80%]"
-              style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)' }}
-            >
-              {threadHook.activeTool ? (
-                <div className="flex items-center gap-2 text-xs font-medium text-amber-600 dark:text-amber-400">
-                  <Cpu size={12} className="animate-pulse text-amber-500" />
-                  <span>Using <span className="font-mono">{threadHook.activeTool}</span>…</span>
-                </div>
-              ) : (
-                <ThinkingIndicator />
-              )}
-            </div>
+          <div className="flex items-center gap-2.5 pl-0.5 animate-in fade-in duration-200">
+            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs shrink-0 shadow-sm ring-1 ring-black/5 dark:ring-white/10">✦</div>
+            {threadHook.activeTool ? (
+              <ToolActivity tool={threadHook.activeTool} />
+            ) : (
+              <ThinkingIndicator />
+            )}
           </div>
         )}
 

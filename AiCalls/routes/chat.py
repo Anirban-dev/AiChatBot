@@ -20,8 +20,10 @@ from litellm.exceptions import (
 from config import LLM_SMALL_MODEL, client, LLM_HIGH_MODEL, build_system_prompt, CONCURRENT_STREAMS
 from services import vector_store as vs
 from services import session_state as ss
+from services.client_python import resolve_client_python
 from state import active_streams, StreamState
 from tools import registry as tool_registry
+from tools.context import current_tool_call
 from tools.guard import ToolExecutionGuard
 from tools.web_search import set_research_paper_mode, reset_research_paper_mode
 from lib.mongodb import chat_logs
@@ -492,12 +494,16 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
                     )
                     if extra_args:
                         _log.debug(f"[Tool] vector_db_search with chat_id={chat_id} and active_path of {len(active_path)} messages")
-                    return await tool_guard.execute(
-                        func_name,
-                        tc["function"].get("arguments"),
-                        extra_args=extra_args,
-                        max_result_chars=MAX_TOOL_RESULT,
-                    )
+                    token = current_tool_call.set((str(chat_id), str(tc["id"])))
+                    try:
+                        return await tool_guard.execute(
+                            func_name,
+                            tc["function"].get("arguments"),
+                            extra_args=extra_args,
+                            max_result_chars=MAX_TOOL_RESULT,
+                        )
+                    finally:
+                        current_tool_call.reset(token)
 
                 results = await asyncio.gather(*[_run(tc) for tc in tool_calls])
 
@@ -625,6 +631,36 @@ async def stream_chat(request: Request, background_tasks: BackgroundTasks):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+
+@router.post("/agent/tool-result")
+async def client_tool_result(request: Request):
+    """Receive a browser (Pyodide/WebAssembly) execution result.
+
+    The Node backend authenticates the user and forwards only the matching
+    chat/tool-call pair, so a result can never resolve another chat's call.
+    """
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    chat_id = body.get("chat_id")
+    tool_call_id = body.get("tool_call_id")
+    if not isinstance(chat_id, str) or not chat_id or not isinstance(tool_call_id, str) or not tool_call_id:
+        raise HTTPException(status_code=400, detail="chat_id and tool_call_id are required")
+
+    payload = {
+        "stdout": body.get("stdout") if isinstance(body.get("stdout"), str) else "",
+        "stderr": body.get("stderr") if isinstance(body.get("stderr"), str) else "",
+        "exit_code": body.get("exit_code", 1),
+        "timed_out": bool(body.get("timed_out", False)),
+    }
+    if not resolve_client_python(chat_id, tool_call_id, payload):
+        raise HTTPException(status_code=404, detail="No pending browser Python execution for this tool call")
+
+    _log.info(f"[ClientPython] result chat={chat_id} tool_call={tool_call_id} exit={payload['exit_code']}")
+    return {"ok": True}
 
 
 @router.post("/agent/stop")

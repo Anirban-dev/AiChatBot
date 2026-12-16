@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState, useMemo, useCallback } from 'react'
-import { Cpu, Loader2, Camera, X, Info } from 'lucide-react'
+import { Camera, X, Info } from 'lucide-react'
 import { getMsgs } from '../API/Msg'
 import api from '../Auth/AxiosHelper'
 import { useSendMessage } from './Hook/useSendMessage'
@@ -10,7 +10,7 @@ import { TextFilePreviewModal } from './TextFilePreviewModal'
 import { MessageBubble } from './MessageBubble'
 import type { EditingFile } from './MessageBubble'
 import type { FileInfo } from '../API/Msg'
-import { ThinkingIndicator } from './ThinkingIndicator'
+import { ThinkingIndicator, ToolActivity } from './ThinkingIndicator'
 import { ThreadPanel } from './ThreadPanel'
 import { getThreadHeads } from '../utils/threadUtils'
 
@@ -359,7 +359,12 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
   }
 
   const lastMsg = mainMessages[mainMessages.length - 1]
-  const isStreaming = lastMsg?.role === 'assistant' && ((lastMsg?.content?.length ?? 0) > 0 || (lastMsg?.reasoning?.length ?? 0) > 0)
+  const isStreaming = lastMsg?.role === 'assistant' && (
+    (lastMsg?.content?.length ?? 0) > 0 ||
+    (lastMsg?.reasoning?.length ?? 0) > 0 ||
+    (lastMsg?.toolCalls?.length ?? 0) > 0 ||
+    (lastMsg?.thinkingSteps?.length ?? 0) > 0
+  )
   const isMainLoading = sendHook.loading && !allMessages.some(m => m.threadRootId && m._id === allMessages[allMessages.length - 1]?._id)
   const showTypingIndicator = (isMainLoading || sendHook.uploading) && !isStreaming
 
@@ -367,7 +372,7 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
     <div className="flex h-full relative overflow-hidden" style={{ backgroundColor: 'var(--bg-chat)' }}>
       {/* Main chat column */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-        <div id="active-chat-stream" onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-5 min-h-0">
+        <div id="active-chat-stream" onScroll={handleScroll} className="flex-1 overflow-y-auto [overflow-anchor:none] px-4 sm:px-6 py-6 space-y-5 min-h-0">
         {mainMessages.length === 0 && !sendHook.loading && (
           <div className="flex flex-col items-center justify-center h-full gap-3 select-none">
             <div className="w-12 h-12 rounded-2xl bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md">
@@ -419,30 +424,15 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
         })}
 
         {showTypingIndicator && (
-          <div className="flex items-end gap-2.5 animate-in fade-in duration-200">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs shrink-0 mb-0.5 shadow-sm">✦</div>
-            <div
-              className="px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm max-w-[80%]"
-              style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)' }}
-            >
-              {sendHook.uploading ? (
-                <div className="flex items-center gap-2 text-xs text-gray-400">
-                  <Loader2 size={12} className="animate-spin text-blue-500" />Uploading…
-                </div>
-              ) : sendHook.activeTool ? (
-                <div className="flex items-center gap-2.5 text-xs font-medium text-amber-600 dark:text-amber-400 py-0.5">
-                  <div className="relative flex items-center justify-center">
-                    <Cpu size={14} className="animate-pulse text-amber-500 shrink-0" />
-                    <Loader2 size={22} className="animate-spin text-amber-500/40 absolute" />
-                  </div>
-                  <span className="leading-none">
-                    Calling tool: <span className="font-mono bg-amber-50 dark:bg-amber-950/40 border border-amber-200/40 dark:border-amber-800/30 px-1.5 py-0.5 rounded-md text-[11px] ml-0.5">{sendHook.activeTool}</span>
-                  </span>
-                </div>
-              ) : (
-                <ThinkingIndicator />
-              )}
-            </div>
+          <div className="flex items-center gap-2.5 pl-0.5 animate-in fade-in duration-200">
+            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs shrink-0 shadow-sm ring-1 ring-black/5 dark:ring-white/10">✦</div>
+            {sendHook.uploading ? (
+              <ThinkingIndicator label="Uploading..." />
+            ) : sendHook.activeTool ? (
+              <ToolActivity tool={sendHook.activeTool} />
+            ) : (
+              <ThinkingIndicator />
+            )}
           </div>
         )}
           <div ref={bottomRef} />

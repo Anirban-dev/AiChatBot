@@ -79,20 +79,10 @@ services:
       - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
       - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
       - LANGFUSE_HOST=${LANGFUSE_HOST:-http://host.docker.internal:3000}
-      # Hardened `run_python` tool (see AiCalls/services/python_sandbox.py).
-      - PYTHON_SANDBOX_IMAGE=${PYTHON_SANDBOX_IMAGE:-aicalls-sandbox:latest}
-      - PYTHON_SANDBOX_TIMEOUT=${PYTHON_SANDBOX_TIMEOUT:-10}
-      - PYTHON_SANDBOX_MAX_OUTPUT=${PYTHON_SANDBOX_MAX_OUTPUT:-4000}
-      - PYTHON_SANDBOX_MAX_CONCURRENCY=${PYTHON_SANDBOX_MAX_CONCURRENCY:-2}
-      - PYTHON_SANDBOX_MAX_CODE=${PYTHON_SANDBOX_MAX_CODE:-20000}
-      - PYTHON_SANDBOX_QUEUE_TIMEOUT=${PYTHON_SANDBOX_QUEUE_TIMEOUT:-2}
-    # Required so AiCalls can launch ephemeral sandbox containers on the host
-    # daemon. Build the image first:
-    #   docker build -f AiCalls/Dockerfile.sandbox -t aicalls-sandbox:latest AiCalls
-    # WARNING: the Docker socket is root-equivalent host access. Keep this
-    # service trusted and never publish it directly to the internet.
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      # Client-side Python sandbox (Pyodide/WebAssembly in the browser).
+      - CLIENT_PYTHON_TIMEOUT=${CLIENT_PYTHON_TIMEOUT:-60}
+      - CLIENT_PYTHON_MAX_OUTPUT=${CLIENT_PYTHON_MAX_OUTPUT:-4000}
+      - CLIENT_PYTHON_MAX_CODE=${CLIENT_PYTHON_MAX_CODE:-20000}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

@@ -1,7 +1,10 @@
-import { X, Paperclip, Send, Edit2, Copy, Check, ChevronLeft, ChevronRight, ChevronDown, MessageSquare, GitBranch, AlertTriangle, RotateCw, Brain, ExternalLink } from 'lucide-react'
 import MarkdownRenderer from './BashComponent'
-import { ThinkingIndicator } from './ThinkingIndicator'
+import { ThinkingBlock } from './ThinkingBlock'
 import { useState, useEffect, useRef } from 'react'
+import type { ThinkingStepItem } from '../Context/ChatContext'
+
+
+import { X, Paperclip, Send, Edit2, Copy, ChevronLeft, ChevronRight, MessageSquare, GitBranch, AlertTriangle, RotateCw } from 'lucide-react'
 
 export interface FileInfo {
   name: string
@@ -34,6 +37,7 @@ export interface MessageLike {
   fileInfo?: FileInfo
   file?: string
   toolCalls?: ToolCall[]
+  thinkingSteps?: ThinkingStepItem[]
   createdAt: string
   parentId?: string | null
   threadRootId?: string | null
@@ -49,219 +53,8 @@ const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.
 const TEXT_EXTS = new Set(['.txt', '.md', '.json', '.js', '.ts', '.py', '.cpp', '.c', '.h', '.html', '.css', '.csv'])
 
 const bubbleBase = 'px-4 py-2.5 text-sm leading-relaxed rounded-2xl shadow-sm max-w-full break-words [overflow-wrap:anywhere]'
-const userBubble = `${bubbleBase} bg-blue-600 text-white rounded-br-sm`
-const assistantBubble = `${bubbleBase} rounded-bl-sm`
-
-// ─── Tool call pills ───────────────────────────────────────────────────────
-function getWebSearchUrls(tc: ToolCall): string[] {
-  if (tc.urls && tc.urls.length > 0) return tc.urls
-  if (!tc.result) return []
-  const matches = tc.result.matchAll(/^\s*URL:\s*(https?:\/\/\S+)/gm)
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const m of matches) {
-    if (!seen.has(m[1])) {
-      seen.add(m[1])
-      out.push(m[1])
-    }
-  }
-  return out
-}
-
-const ToolCallList = ({ toolCalls }: { toolCalls: ToolCall[]; isVectorDbTool?: boolean }) => {
-  const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [copiedId, setCopiedId] = useState<string | null>(null)
-
-  const expandedTool = toolCalls.find((tc) => tc.id === expandedId)
-  const expandedUrls = expandedTool?.name === 'web_search' ? getWebSearchUrls(expandedTool) : []
-
-  const handleCopyCode = async (id: string, code: string) => {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopiedId(id)
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500)
-    } catch { /* ignore clipboard errors */ }
-  }
-
-  return (
-    <div className="w-full mb-1 space-y-1.5">
-      <div className="flex flex-wrap gap-1.5 w-full">
-        {toolCalls.map((tc) => {
-          const isRunning = tc.status === 'running'
-          const isCompleted = tc.status === 'completed'
-          const isFailed = tc.status === 'failed'
-          const isVectorDb = tc.name === 'vector_db_search'
-          const searchUrls = tc.name === 'web_search' ? getWebSearchUrls(tc) : []
-          const hasExpandableCode = tc.name === 'run_python' && Boolean(tc.code)
-          const hasExpandableUrls = tc.name === 'web_search' && searchUrls.length > 0
-          const isExpandable = hasExpandableCode || hasExpandableUrls
-          const isExpanded = expandedId === tc.id
-
-          const pillClasses = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-all duration-200 ${
-            isRunning
-              ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
-              : isCompleted
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
-          } ${isVectorDb ? 'border-violet-500/40 bg-violet-500/5 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400' : ''} ${
-            isExpandable ? 'cursor-pointer hover:brightness-95 dark:hover:brightness-110' : ''
-          }`
-
-          const pillContent = (
-            <>
-              {isRunning && (
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-                </span>
-              )}
-              {isCompleted && (
-                <span className="inline-flex items-center justify-center h-2 w-2 rounded-full bg-emerald-500 text-white">
-                  <svg className="w-1.5 h-1.5 stroke-[3]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                </span>
-              )}
-              {isFailed && (
-                <span className="inline-flex items-center justify-center h-2 w-2 rounded-full bg-rose-500 text-white">
-                  <svg className="w-1.5 h-1.5 stroke-[3]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </span>
-              )}
-              <span className="font-mono text-[11px] font-semibold flex items-center gap-1">
-                {isVectorDb && <span className="text-xs">📊</span>}
-                {tc.name}
-              </span>
-              {isExpandable && (
-                <ChevronDown
-                  size={12}
-                  className={`transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
-                />
-              )}
-            </>
-          )
-
-          if (isExpandable) {
-            return (
-              <button
-                key={tc.id}
-                type="button"
-                onClick={() => setExpandedId((prev) => (prev === tc.id ? null : tc.id))}
-                className={pillClasses}
-                title={
-                  hasExpandableCode
-                    ? 'Click to view generated Python code'
-                    : 'Click to view fetched URLs'
-                }
-              >
-                {pillContent}
-              </button>
-            )
-          }
-
-          return (
-            <div
-              key={tc.id}
-              className={pillClasses}
-              title={tc.error || tc.result || tc.name}
-            >
-              {pillContent}
-            </div>
-          )
-        })}
-      </div>
-
-      {expandedTool && expandedTool.name === 'run_python' && expandedTool.code && (
-        <div
-          className="rounded-xl border overflow-hidden text-xs max-w-full"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-light)' }}
-        >
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-gray-200/70 dark:border-gray-700/70 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
-            <span className="font-mono">run_python · code</span>
-            <button
-              type="button"
-              onClick={() => handleCopyCode(expandedTool.id, expandedTool.code!)}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-gray-200/60 dark:hover:bg-gray-700/60 transition-colors cursor-pointer"
-              title="Copy code"
-            >
-              {copiedId === expandedTool.id ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-              <span>{copiedId === expandedTool.id ? 'Copied' : 'Copy'}</span>
-            </button>
-          </div>
-          <pre className="p-3 overflow-x-auto text-[12px] leading-relaxed font-mono text-gray-800 dark:text-gray-100 bg-gray-50/70 dark:bg-gray-900/60">
-            <code>{expandedTool.code}</code>
-          </pre>
-        </div>
-      )}
-
-      {expandedTool && expandedTool.name === 'web_search' && expandedUrls.length > 0 && (
-        <div
-          className="rounded-xl border overflow-hidden text-xs max-w-full"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-light)' }}
-        >
-          <div className="px-3 py-1.5 border-b border-gray-200/70 dark:border-gray-700/70 text-[11px] font-semibold text-gray-500 dark:text-gray-400 font-mono">
-            web_search · fetched URLs ({expandedUrls.length})
-          </div>
-          <ul className="divide-y divide-gray-200/50 dark:divide-gray-800/70 max-h-48 overflow-y-auto">
-            {expandedUrls.map((url) => (
-              <li key={url} className="px-3 py-1.5">
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline break-all"
-                >
-                  <ExternalLink size={11} className="shrink-0" />
-                  <span>{url}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ─── Reasoning / "thought process" collapsible ─────────────────────────────
-const ReasoningBlock = ({ reasoning, isThinking = false }: { reasoning: string; isThinking?: boolean }) => {
-  const [isOpen, setIsOpen] = useState(false)
-
-  return (
-    <div
-      className="w-fit max-w-full rounded-2xl rounded-bl-sm shadow-sm overflow-hidden transition-all duration-200"
-      style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)' }}
-    >
-      <button
-        type="button"
-        onClick={() => setIsOpen(prev => !prev)}
-        className="flex items-center gap-2 px-4 py-2.5 cursor-pointer select-none text-xs font-semibold text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
-      >
-        {isThinking ? (
-          <ThinkingIndicator label="Thinking..." />
-        ) : (
-          <>
-            <Brain size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
-            <span>Thought process</span>
-          </>
-        )}
-        <ChevronDown
-          size={13}
-          className={`text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
-      {isOpen && (
-        <div
-          className="px-4 pb-3 pt-2 text-xs font-serif leading-relaxed whitespace-pre-wrap"
-          style={{ borderTop: '1px solid var(--border-light)', color: 'var(--text-secondary)' }}
-        >
-          {reasoning}
-        </div>
-      )}
-    </div>
-  )
-}
+const userBubble = `${bubbleBase} bg-blue-600 text-white rounded-tr-sm`
+const assistantBubble = `${bubbleBase} rounded-tl-sm`
 
 // ─── Text-file attachment (code-block style card) ──────────────────────────
 const TextFileAttachmentCard = ({
@@ -403,10 +196,9 @@ export const MessageBubble = ({
 
   if (isEditing) {
     return (
-      <div className={`flex items-end gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
-        <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mb-0.5 shadow-xs ${isUser ? 'bg-linear-to-br from-blue-500 to-indigo-600 text-white' : 'bg-linear-to-br from-violet-500 to-purple-600 text-white'
-          }`}>
-          {isUser ? 'A' : '✦'}
+      <div className={`flex items-start gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+        <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mb-0.5 shadow-xs overflow-hidden ${isUser ? 'bg-linear-to-br from-blue-500 to-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 dark:opacity-100'}`}>
+          {isUser ? 'A' : <img src="/favicon.ico" alt="AI" className="w-full h-full object-cover scale-150" />}
         </div>
 
         <div className={`flex flex-col gap-2 max-w-[80%] ${isUser ? 'items-end' : 'items-start'}`}>
@@ -540,7 +332,7 @@ export const MessageBubble = ({
   }
 
   return (
-    <div className={`relative flex items-end gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+    <div className={`relative flex items-start gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
       {/* Thread connector line on main timeline */}
       {isActiveThread && (
         <div
@@ -555,18 +347,17 @@ export const MessageBubble = ({
           <MessageSquare size={12} className="text-amber-500 ml-0.5" />
         </div>
       )}
-      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mb-0.5 shadow-xs ${isUser ? 'bg-gradient-to-br from-blue-500 to-indigo-600 text-white' : 'bg-gradient-to-br from-amber-500 to-orange-600 text-white'
-        }`}>
-        {isUser ? 'A' : '✦'}
-      </div>
-
-      <div className={`flex flex-col gap-1 max-w-[80%] ${isUser ? 'items-end' : 'items-start'}`}>
-        {msg.role === 'assistant' && !!msg.toolCalls?.length && (
-          <ToolCallList toolCalls={msg.toolCalls} isVectorDbTool={msg.toolCalls.some(tc => tc.name === 'vector_db_search')} />
-        )}
-
-        {msg.role === 'assistant' && msg.reasoning && (
-          <ReasoningBlock reasoning={msg.reasoning} isThinking={isThinking} />
+        <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mb-0.5 shadow-xs overflow-hidden ${isUser ? 'bg-gradient-to-br from-blue-500 to-indigo-600 text-white' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600'}`}>
+          {isUser ? 'A' : <img src="/favicon.ico" alt="AI" className="w-full h-full object-cover scale-150" />}
+        </div>
+      <div className={`flex flex-col gap-1 w-full min-w-0 max-w-[80%] ${isUser ? 'items-end' : 'items-start'}`}>
+        {msg.role === 'assistant' && (msg.reasoning || msg.toolCalls?.length || msg.thinkingSteps?.length) && (
+          <ThinkingBlock
+            reasoning={msg.reasoning}
+            toolCalls={msg.toolCalls}
+            steps={msg.thinkingSteps}
+            active={isThinking}
+          />
         )}
 
         {isTextFile && fileInfo ? (
@@ -618,8 +409,8 @@ export const MessageBubble = ({
             <span>(edited)</span>
           )}
           {msg.role === 'assistant' && msg.stopped && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[10px] font-medium">
-              Generation stopped - partial response saved
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800/70 border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 text-[10px] font-medium">
+              Stopped ? partial response
             </span>
           )}
           {isUser && msg.failed && onRetryFailed && (

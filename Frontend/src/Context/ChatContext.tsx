@@ -18,6 +18,10 @@ export interface ToolCall {
   urls?: string[]
 }
 
+export type ThinkingStepItem =
+  | { kind: 'reasoning'; text: string }
+  | { kind: 'tool'; toolCallId: string }
+
 export interface Message {
   _id: string
   role: 'user' | 'assistant'
@@ -26,6 +30,7 @@ export interface Message {
   fileInfo?: FileMetadata
   file?: string | undefined
   toolCalls?: ToolCall[]
+  thinkingSteps?: ThinkingStepItem[]
   createdAt: string
   parentId?: string | null
   threadRootId?: string | null
@@ -33,6 +38,21 @@ export interface Message {
   threadReplyCount?: number
   failed?: boolean
   stopped?: boolean
+}
+
+const appendReasoningStep = (steps: ThinkingStepItem[] | undefined, token: string): ThinkingStepItem[] => {
+  const list = steps ?? []
+  const last = list[list.length - 1]
+  if (last && last.kind === 'reasoning') {
+    return [...list.slice(0, -1), { kind: 'reasoning', text: last.text + token }]
+  }
+  return [...list, { kind: 'reasoning', text: token }]
+}
+
+const appendToolStep = (steps: ThinkingStepItem[] | undefined, toolCallId: string): ThinkingStepItem[] => {
+  const list = steps ?? []
+  if (list.some((s) => s.kind === 'tool' && s.toolCallId === toolCallId)) return list
+  return [...list, { kind: 'tool', toolCallId }]
 }
 
 interface ChatState {
@@ -190,7 +210,11 @@ export const useChatStore = create<ChatState>()(
             return {
               store: {
                 ...state.store,
-                [chatId]: msgs.map((m) => m._id === msgId ? { ...m, reasoning: (m.reasoning || '') + token } : m),
+                [chatId]: msgs.map((m) => m._id === msgId ? {
+                  ...m,
+                  reasoning: (m.reasoning || '') + token,
+                  thinkingSteps: appendReasoningStep(m.thinkingSteps, token),
+                } : m),
               },
             }
           } else {
@@ -207,6 +231,7 @@ export const useChatStore = create<ChatState>()(
                   role: 'assistant' as const,
                   content: '',
                   reasoning: token,
+                  thinkingSteps: [{ kind: 'reasoning' as const, text: token }],
                   parentId,
                   threadRootId,
                   threadHeadId,
@@ -243,7 +268,11 @@ export const useChatStore = create<ChatState>()(
                         urls: toolCall.urls?.length ? toolCall.urls : tc.urls,
                       } : tc)
                     : [...existingCalls, toolCall]
-                  return { ...m, toolCalls: updatedCalls }
+                  return {
+                    ...m,
+                    toolCalls: updatedCalls,
+                    thinkingSteps: tcIdx > -1 ? m.thinkingSteps : appendToolStep(m.thinkingSteps, toolCall.id),
+                  }
                 }),
               },
             }
@@ -264,6 +293,7 @@ export const useChatStore = create<ChatState>()(
                   threadRootId,
                   threadHeadId,
                   toolCalls: [toolCall],
+                  thinkingSteps: [{ kind: 'tool' as const, toolCallId: toolCall.id }],
                   createdAt: new Date().toISOString(),
                 }],
               },

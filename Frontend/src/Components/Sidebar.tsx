@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Plus, MessageSquare, Trash2, ChevronRight, ChevronLeft, Edit2, Search } from 'lucide-react'
+import { Plus, MessageSquare, Trash2, ChevronRight, ChevronLeft, Edit2, Search, Pin, PinOff } from 'lucide-react'
 import { allChat, deleteChat, renameChat } from '../API/Chat'
 import type { ChatSummary } from '../API/Chat'
 import { useEffect, useState } from 'react'
@@ -21,6 +21,13 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
   const [newTitle, setNewTitle] = useState("")
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; chatId: string } | null>(null)
   const [isSearchOpen, setIsSearchOpen] = useState(false)
+  const [pinnedIds, setPinnedIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('pinned_chat_ids')
+      if (raw) return new Set(JSON.parse(raw) as string[])
+    } catch { /* ignore */ }
+    return new Set()
+  })
 
   const currentUser = getCurrentUser() || { name: 'User', email: '' }
   const location = useLocation()
@@ -63,10 +70,18 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
 
   const handleDelete = async () => {
     if (!contextMenu) return
+    const chatId = contextMenu.chatId
     try {
-      await deleteChat(contextMenu.chatId)
-      setChats(prev => prev.filter(c => c.id !== contextMenu.chatId))
-      if (location.pathname.includes(contextMenu.chatId)) navigate('/')
+      await deleteChat(chatId)
+      setChats(prev => prev.filter(c => c.id !== chatId))
+      setPinnedIds(prev => {
+        if (!prev.has(chatId)) return prev
+        const next = new Set(prev)
+        next.delete(chatId)
+        try { localStorage.setItem('pinned_chat_ids', JSON.stringify([...next])) } catch { /* ignore */ }
+        return next
+      })
+      if (location.pathname.includes(chatId)) navigate('/')
     } catch (err) {
       console.error(err)
     } finally {
@@ -79,6 +94,19 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
     setRenamingChatId(contextMenu.chatId)
     const chat = chats.find(c => c.id === contextMenu.chatId)
     setNewTitle(chat?.title || "")
+    setContextMenu(null)
+  }
+
+  const handlePinToggle = () => {
+    if (!contextMenu) return
+    const chatId = contextMenu.chatId
+    setPinnedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(chatId)) next.delete(chatId)
+      else next.add(chatId)
+      try { localStorage.setItem('pinned_chat_ids', JSON.stringify([...next])) } catch { /* ignore */ }
+      return next
+    })
     setContextMenu(null)
   }
 
@@ -127,7 +155,9 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
     return Object.entries(groups).filter(([, items]) => items.length > 0)
   }
 
-  const grouped = groupChats(chats)
+  const pinnedChats = chats.filter(c => pinnedIds.has(c.id))
+  const unpinnedChats = chats.filter(c => !pinnedIds.has(c.id))
+  const grouped = groupChats(unpinnedChats)
 
   return (
     <>
@@ -233,57 +263,110 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
               ))}
             </div>
           ) : (
-            grouped.map(([label, items]) => (
-              <div key={label} className="space-y-1.5">
-                <p className="px-3 text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)', opacity: 0.7 }}>
-                  {label}
-                </p>
-                <div className="space-y-0.5">
-                  {items.map(chat => (
-                    renamingChatId === chat.id ? (
-                      <form
-                        key={chat.id}
-                        onSubmit={(e) => handleRenameSubmit(e, chat.id)}
-                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl"
-                        style={{ backgroundColor: 'var(--border-light)', border: '1px solid var(--accent)', opacity: 0.5 }}
-                      >
-                        <MessageSquare size={16} className="shrink-0 text-amber-500" />
-                        <input 
-                          autoFocus
-                          value={newTitle}
-                          onChange={(e) => setNewTitle(e.target.value)}
-                          onBlur={() => setRenamingChatId(null)}
-                          onKeyDown={(e) => { if (e.key === 'Escape') setRenamingChatId(null) }}
-                          className="w-full bg-transparent text-sm outline-none font-medium border-none p-0 focus:ring-0"
-                          style={{ color: 'var(--text-primary)' }}
-                        />
-                      </form>
-                    ) : (
-                      <NavLink
-                        key={chat.id}
-                        to={`/${chat.id}`}
-                        onContextMenu={e => handleRightClick(e, chat.id)}
-                        className={({ isActive }) =>
-                          `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-200 cursor-pointer ${
-                            isActive
-                              ? 'bg-amber-500/15 dark:bg-amber-500/10 font-semibold'
-                              : 'hover:bg-amber-500/8 dark:hover:bg-white/5'
-                          }`
-                        }
-                        style={({ isActive }) => ({
-                          color: isActive ? 'var(--accent)' : 'var(--text-secondary)'
-                        })}
-                      >
-                        <MessageSquare size={16} className="shrink-0 opacity-60 group-hover:opacity-100 transition-opacity" />
-                        <span className="truncate flex-1">
-                          {!chat.title || chat.title === chat.id ? 'New Chat' : chat.title}
-                        </span>
-                      </NavLink>
-                    )
-                  ))}
+            <>
+              {pinnedChats.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="px-3 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1" style={{ color: 'var(--accent)', opacity: 0.7 }}>
+                    <Pin size={10} className="inline" /> Pinned
+                  </p>
+                  <div className="space-y-0.5">
+                    {pinnedChats.map(chat => (
+                      renamingChatId === chat.id ? (
+                        <form
+                          key={chat.id}
+                          onSubmit={(e) => handleRenameSubmit(e, chat.id)}
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl"
+                          style={{ backgroundColor: 'var(--border-light)', border: '1px solid var(--accent)', opacity: 0.5 }}
+                        >
+                          <MessageSquare size={16} className="shrink-0 text-amber-500" />
+                          <input
+                            autoFocus
+                            value={newTitle}
+                            onChange={(e) => setNewTitle(e.target.value)}
+                            onBlur={() => setRenamingChatId(null)}
+                            onKeyDown={(e) => { if (e.key === 'Escape') setRenamingChatId(null) }}
+                            className="w-full bg-transparent text-sm outline-none font-medium border-none p-0 focus:ring-0"
+                            style={{ color: 'var(--text-primary)' }}
+                          />
+                        </form>
+                      ) : (
+                        <NavLink
+                          key={chat.id}
+                          to={`/${chat.id}`}
+                          onContextMenu={e => handleRightClick(e, chat.id)}
+                          className={({ isActive }) =>
+                            `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-200 cursor-pointer ${
+                              isActive
+                                ? 'bg-amber-500/15 dark:bg-amber-500/10 font-semibold'
+                                : 'hover:bg-amber-500/8 dark:hover:bg-white/5'
+                            }`
+                          }
+                          style={({ isActive }) => ({
+                            color: isActive ? 'var(--accent)' : 'var(--text-secondary)'
+                          })}
+                        >
+                          <Pin size={14} className="shrink-0 text-amber-500/80" />
+                          <span className="truncate flex-1">
+                            {!chat.title || chat.title === chat.id ? 'New Chat' : chat.title}
+                          </span>
+                        </NavLink>
+                      )
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))
+              )}
+              {grouped.map(([label, items]) => (
+                <div key={label} className="space-y-1.5">
+                  <p className="px-3 text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)', opacity: 0.7 }}>
+                    {label}
+                  </p>
+                  <div className="space-y-0.5">
+                    {items.map(chat => (
+                      renamingChatId === chat.id ? (
+                        <form
+                          key={chat.id}
+                          onSubmit={(e) => handleRenameSubmit(e, chat.id)}
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl"
+                          style={{ backgroundColor: 'var(--border-light)', border: '1px solid var(--accent)', opacity: 0.5 }}
+                        >
+                          <MessageSquare size={16} className="shrink-0 text-amber-500" />
+                          <input
+                            autoFocus
+                            value={newTitle}
+                            onChange={(e) => setNewTitle(e.target.value)}
+                            onBlur={() => setRenamingChatId(null)}
+                            onKeyDown={(e) => { if (e.key === 'Escape') setRenamingChatId(null) }}
+                            className="w-full bg-transparent text-sm outline-none font-medium border-none p-0 focus:ring-0"
+                            style={{ color: 'var(--text-primary)' }}
+                          />
+                        </form>
+                      ) : (
+                        <NavLink
+                          key={chat.id}
+                          to={`/${chat.id}`}
+                          onContextMenu={e => handleRightClick(e, chat.id)}
+                          className={({ isActive }) =>
+                            `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-200 cursor-pointer ${
+                              isActive
+                                ? 'bg-amber-500/15 dark:bg-amber-500/10 font-semibold'
+                                : 'hover:bg-amber-500/8 dark:hover:bg-white/5'
+                            }`
+                          }
+                          style={({ isActive }) => ({
+                            color: isActive ? 'var(--accent)' : 'var(--text-secondary)'
+                          })}
+                        >
+                          <MessageSquare size={16} className="shrink-0 opacity-60 group-hover:opacity-100 transition-opacity" />
+                          <span className="truncate flex-1">
+                            {!chat.title || chat.title === chat.id ? 'New Chat' : chat.title}
+                          </span>
+                        </NavLink>
+                      )
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </>
           )}
         </div>
 
@@ -308,8 +391,18 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
       {contextMenu && (
         <div
           style={{ top: contextMenu.y, left: contextMenu.x, backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-medium)' }}
-          className="fixed z-50 rounded-2xl shadow-2xl py-1.5 min-w-40 backdrop-blur-md"
+          className="fixed z-50 rounded-2xl shadow-2xl py-1.5 min-w-44 backdrop-blur-md"
         >
+          <button
+            onClick={handlePinToggle}
+            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer rounded-xl mx-auto"
+            style={{ color: 'var(--text-primary)' }}
+            onMouseEnter={e => (e.currentTarget.style.backgroundColor = 'var(--border-light)')}
+            onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'transparent')}
+          >
+            {pinnedIds.has(contextMenu.chatId) ? <PinOff size={15} style={{ color: 'var(--text-secondary)' }} /> : <Pin size={15} style={{ color: 'var(--text-secondary)' }} />}
+            {pinnedIds.has(contextMenu.chatId) ? 'Unpin' : 'Pin'}
+          </button>
           <button
             onClick={handleRenameClick}
             className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer rounded-xl mx-auto"
@@ -322,7 +415,7 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
           </button>
           <button
             onClick={handleDelete}
-            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors cursor-pointer rounded-xl mx-auto"
           >
             <Trash2 size={15} />
             Delete

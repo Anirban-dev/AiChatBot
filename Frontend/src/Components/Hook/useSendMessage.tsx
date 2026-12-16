@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, FileSpreadsheet, Image as ImageIcon, File as FileIcon } from 'lucide-react'
 import { sendMsg, stopMsg, branchMsg, getMsgs } from '../../API/Msg'
+import { runPythonInBrowser, reportPythonResult, warmUpPython } from '../../API/ClientPython'
 import type { StreamMessage, ToolEventPayload, FileInfo } from '../../API/Msg'
 import { uploadFile, deleteFileFromRAG } from '../../API/File'
 import type { UploadResponse } from '../../API/File'
@@ -182,6 +183,30 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
       uploadAbortControllerRef.current = null
     }
   }
+
+  useEffect(() => {
+    warmUpPython()
+  }, [])
+
+  const executeBrowserPython = async (targetChatId: string, toolCallId: string, code: string) => {
+    let result
+    try {
+      result = await runPythonInBrowser(code)
+    } catch (err) {
+      const message = toErrorInfo(err).message || 'Browser Python sandbox failed.'
+      setErrorMessage(message)
+      result = { stdout: '', stderr: message, exit_code: 1, timed_out: false }
+    }
+
+    try {
+      await reportPythonResult(targetChatId, toolCallId, result)
+    } catch (err) {
+      // A stopped stream (or a closed chat) has no pending call on the server;
+      // log it instead of showing a second, confusing error to the user.
+      console.warn('[ClientPython] Could not deliver the browser result:', toErrorInfo(err).message || err)
+    }
+  }
+
   const sendMessage = async (
     forcedContent?: string,
     passedChatId?: string,
@@ -270,6 +295,9 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
 
           if (status === 'running') {
             setActiveTool(toolName)
+            if (toolName === 'run_python' && typeof toolPayload?.code === 'string') {
+              void executeBrowserPython(targetChatId, toolId, toolPayload.code)
+            }
           } else {
             setActiveTool(null)
           }
@@ -443,8 +471,14 @@ export const useSendMessage = (chatId: string, vectorDBAvailable: boolean = fals
           const toolName = tool?.name ?? tool?.tool ?? 'unknown'
           const toolId = tool?.id ?? toolName
           const status = toolPayload?.status ?? 'running'
-          if (status === 'running') setActiveTool(toolName)
-          else setActiveTool(null)
+          if (status === 'running') {
+            setActiveTool(toolName)
+            if (toolName === 'run_python' && typeof toolPayload?.code === 'string') {
+              void executeBrowserPython(targetChatId, toolId, toolPayload.code)
+            }
+          } else {
+            setActiveTool(null)
+          }
           updateToolCall(targetChatId, streamingId, {
             id: toolId, name: toolName,
             status: status as 'running' | 'completed' | 'failed',

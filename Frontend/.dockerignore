@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 .env
+public/pyodide
+# dev-only visual harness (never in build/image)
+dev

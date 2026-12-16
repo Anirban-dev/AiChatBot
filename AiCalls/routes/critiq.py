@@ -46,6 +46,7 @@ from typing import AsyncGenerator
 
 from config import LLM_CRITIQ_MODEL, LLM_SMALL_MODEL, client
 from tools import registry as tool_registry
+from tools.context import current_tool_call
 from tools.guard import ToolExecutionGuard
 from state import active_streams, StreamState
 
@@ -314,12 +315,16 @@ async def run_critiq(
                     if func_name == "vector_db_search"
                     else None
                 )
-                return await tool_guard.execute(
-                    func_name,
-                    tc["function"].get("arguments"),
-                    extra_args=extra_args,
-                    max_result_chars=MAX_TOOL_RESULT,
-                )
+                token = current_tool_call.set((str(chat_id), str(tc["id"])))
+                try:
+                    return await tool_guard.execute(
+                        func_name,
+                        tc["function"].get("arguments"),
+                        extra_args=extra_args,
+                        max_result_chars=MAX_TOOL_RESULT,
+                    )
+                finally:
+                    current_tool_call.reset(token)
 
             if normal_calls:
                 normal_results = await asyncio.gather(

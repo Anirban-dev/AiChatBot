@@ -1,17 +1,45 @@
-import { Brain } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 interface ThinkingIndicatorProps {
   label?: string
+  trailing?: ReactNode
 }
 
-export const ThinkingIndicator = ({ label = 'Thinking...' }: ThinkingIndicatorProps) => (
-  <div className="inline-flex items-center gap-2.5 py-0.5 select-none">
-    <span className="relative flex items-center justify-center w-5 h-5 shrink-0">
-      <span className="absolute inset-0 rounded-full bg-amber-500/20 dark:bg-amber-400/20 animate-ping" />
-      <Brain size={15} className="relative text-amber-600 dark:text-amber-400 animate-brain-breathe" />
-    </span>
-    <span className="text-xs font-semibold tracking-wide animate-thinking-shimmer">
-      {label}
-    </span>
-  </div>
+/**
+ * Modern floating "Thinking..." pill (Gemini/ChatGPT style): soft grey glass
+ * with a breathing orb and a shimmering label, theme-aware in light and dark.
+ */
+export const ThinkingIndicator = ({ label = 'Thinking...', trailing }: ThinkingIndicatorProps) => (
+  <span className="thinking-pill" role="status" aria-live="polite">
+    <span className="thinking-orb" aria-hidden="true" />
+    <span className="thinking-label">{label}</span>
+    {trailing}
+  </span>
 )
+
+const TOOL_ACTIVITY: Record<string, string> = {
+  web_search: 'Searching the web...',
+  scrape_url: 'Reading the page...',
+  vector_db_search: 'Searching your documents...',
+  run_python: 'Running Python...',
+  delegate_to_worker: 'Delegating to a worker...',
+}
+
+/** Same pill, used for the live tool-call state with a human-readable label. */
+export const ToolActivity = ({ tool }: { tool: string }) => {
+  const label = TOOL_ACTIVITY[tool]
+
+  return (
+    <span className="thinking-pill" role="status" aria-live="polite">
+      <span className="thinking-orb" aria-hidden="true" />
+      {label ? (
+        <span className="thinking-label">{label}</span>
+      ) : (
+        <>
+          <span className="thinking-label">Calling tool</span>
+          <span className="thinking-chip">{tool}</span>
+        </>
+      )}
+    </span>
+  )
+}

@@ -5,6 +5,7 @@ import type { ChatSummary } from '../API/Chat'
 import Sidebar from '../Components/Sidebar'
 import Navbar from '../Components/Navbar'
 import { Msg } from '../Components/Msg'
+import { ThinkingIndicator } from '../Components/ThinkingIndicator'
 
 function Chat() {
   // 1. Initialize state by checking localStorage first, falling back to system preferences
@@ -98,7 +99,7 @@ function Chat() {
         <div className="flex-1 min-h-0" style={{ backgroundColor: 'var(--bg-chat)' }}>
           {loading ? (
             <div className="flex items-center justify-center h-full">
-              <div className="w-6 h-6 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+              <ThinkingIndicator label="Loading chat..." />
             </div>
           ) : (
             <Msg chatId={chatId!} />
