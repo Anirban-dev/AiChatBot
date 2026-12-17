@@ -36,28 +36,21 @@ const CopyButton = ({ text }: { text: string }) => {
 
 // 1. Bash/Shell System Block Terminal Component
 const BashTerminal = ({ code }: { code: string }) => (
-  <div className="my-2 rounded-lg border font-mono bg-gray-50 border-gray-200 text-black dark:bg-[#0d1117] dark:border-gray-700 dark:text-gray-300 shadow-md w-full">
-    <div className="flex items-center bg-gray-100 border-gray-200 dark:bg-[#161b22] dark:border-gray-700/40 px-3 py-2 border-b rounded-t-lg">
+  <div className="my-3 rounded-xl border font-mono bg-slate-950 border-slate-800/80 text-slate-200 shadow-sm w-full overflow-hidden">
+    <div className="flex items-center justify-between bg-slate-900/90 border-b border-slate-800/80 px-3.5 py-2">
       <div className="flex gap-1.5 items-center">
-        <div className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]/80" />
-        <div className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]/80" />
-        <div className="w-2.5 h-2.5 rounded-full bg-[#27c93f]/80" />
-        <span className="text-gray-500 text-[9px] uppercase tracking-widest font-semibold ml-1.5">bash</span>
+        <div className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
+        <div className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
+        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
+        <span className="text-slate-400 text-[10px] uppercase tracking-widest font-semibold ml-2">bash</span>
       </div>
+      <CopyButton text={code} />
     </div>
 
-    <div className="relative flex flex-col">
-      <div className="px-4 py-3 overflow-x-auto rounded-b-lg">
-        <div className="flex gap-2 items-start">
-          <span className="text-pink-500/90 select-none">$</span>
-          <code className="text-gray-500 dark:text-gray-200 whitespace-pre-wrap wrap-break-word flex-1 leading-relaxed">{code}</code>
-        </div>
-      </div>
-
-      <div className="absolute inset-y-0 right-0 w-20 pointer-events-none flex flex-col items-end pt-2 pr-2">
-        <div className="sticky top-3 pointer-events-auto">
-          <CopyButton text={code} />
-        </div>
+    <div className="px-4 py-3 overflow-x-auto text-[12.5px] leading-relaxed">
+      <div className="flex gap-2 items-start">
+        <span className="text-indigo-400 select-none">$</span>
+        <code className="text-slate-100 whitespace-pre-wrap wrap-break-word flex-1 font-mono bg-transparent p-0 border-0">{code}</code>
       </div>
     </div>
   </div>
@@ -65,24 +58,17 @@ const BashTerminal = ({ code }: { code: string }) => (
 
 // 2. Fallback Standard Generic Code Blocks
 const DefaultTerminal = ({ language, code, children }: { language: string; code: string; children: React.ReactNode }) => (
-  <div className="my-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#0d1117] shadow-md w-full">
-    <div className="flex items-center justify-between bg-gray-100 border-gray-200 dark:bg-[#161b22] dark:border-gray-700/40 px-3 py-2 border-b rounded-t-lg">
-      <span className="text-gray-500 text-[10px] font-mono uppercase tracking-wider font-semibold">
+  <div className="my-3 rounded-xl border border-slate-200/90 dark:border-white/10 bg-slate-50 dark:bg-[#11131a] shadow-xs w-full overflow-hidden">
+    <div className="flex items-center justify-between bg-slate-100/80 dark:bg-white/[0.04] border-b border-slate-200/80 dark:border-white/8 px-3.5 py-2">
+      <span className="text-slate-500 dark:text-slate-400 text-[10.5px] font-mono uppercase tracking-wider font-semibold">
         {language || 'code'}
       </span>
+      <CopyButton text={code} />
     </div>
 
-    <div className="relative flex flex-col">
-      <pre className="px-4 py-3 overflow-x-auto text-gray-800 dark:text-gray-100 font-mono text-[12.5px] leading-relaxed rounded-b-lg bg-gray-50 dark:bg-gray-900/50">
-        {children}
-      </pre>
-
-      <div className="absolute inset-y-0 right-0 w-20 pointer-events-none flex flex-col items-end pt-2 pr-2">
-        <div className="sticky top-3 pointer-events-auto">
-          <CopyButton text={code} />
-        </div>
-      </div>
-    </div>
+    <pre className="px-4 py-3 overflow-x-auto text-slate-800 dark:text-slate-200 font-mono text-[12.5px] leading-relaxed [&_code]:bg-transparent [&_code]:p-0 [&_code]:border-0 [&_code]:text-inherit [&_code]:rounded-none [&_code]:text-[12.5px]">
+      {children}
+    </pre>
   </div>
 )
 
@@ -112,11 +98,11 @@ const preprocessContent = (rawText: string) => {
 }
 
 const MarkdownRenderer = ({ content, isUser }: MarkdownRendererProps) => {
-  const baseText = isUser ? 'text-white' : 'text-gray-800 dark:text-gray-100'
+  const baseText = isUser ? 'text-slate-900 dark:text-slate-100' : 'text-slate-800 dark:text-slate-200'
   const cleanedContent = preprocessContent(content)
 
   return (
-    <div className={`text-sm leading-relaxed break-words [overflow-wrap:anywhere] ${baseText}`}>
+    <div className={`text-[14.5px] leading-[1.7] break-words [overflow-wrap:anywhere] ${baseText}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -140,27 +126,55 @@ const MarkdownRenderer = ({ content, isUser }: MarkdownRendererProps) => {
               </DefaultTerminal>
             )
           },
-          code: ({ className, children, ...props }) => (
-            <code
-              className={`px-1.5 py-0.5 rounded text-[12px] font-mono break-all ${isUser
-                ? 'bg-white/25 text-white'
-                : 'bg-gray-100 text-pink-600 border border-gray-200 dark:bg-gray-800/80 dark:text-pink-400 dark:border-gray-700/40'
+          code: ({ className, children, ...props }) => {
+            const isBlock = Boolean(className?.startsWith('language-'))
+            if (isBlock) {
+              return (
+                <code className={`font-mono ${className ?? ''}`} {...props}>
+                  {children}
+                </code>
+              )
+            }
+            return (
+              <code
+                className={`px-1.5 py-0.5 rounded-md text-[12.5px] font-mono break-all ${
+                  isUser
+                    ? 'bg-black/8 dark:bg-white/12 text-slate-900 dark:text-slate-100'
+                    : 'bg-slate-100 text-indigo-700 border border-slate-200/80 dark:bg-white/[0.08] dark:text-indigo-300 dark:border-white/10'
                 } ${className ?? ''}`}
-              {...props}
-            >
+                {...props}
+              >
+                {children}
+              </code>
+            )
+          },
+          h1: ({ children }) => <h1 className="text-xl font-bold tracking-tight mt-5 mb-2.5 first:mt-0 text-slate-900 dark:text-white">{children}</h1>,
+          h2: ({ children }) => <h2 className="text-lg font-semibold tracking-tight mt-4 mb-2 first:mt-0 text-slate-900 dark:text-white">{children}</h2>,
+          h3: ({ children }) => <h3 className="text-[15.5px] font-semibold mt-3.5 mb-1.5 first:mt-0 text-slate-900 dark:text-white">{children}</h3>,
+          p: ({ children }) => <p className="mb-3 last:mb-0 leading-[1.7] break-words [overflow-wrap:anywhere]">{children}</p>,
+          ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1.5 last:mb-0">{children}</ul>,
+          ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1.5 last:mb-0">{children}</ol>,
+          li: ({ children }) => <li className="leading-[1.65]">{children}</li>,
+          blockquote: ({ children }) => (
+            <blockquote className="my-3 pl-3.5 border-l-2 border-indigo-400/70 dark:border-indigo-500/60 text-slate-600 dark:text-slate-300 bg-slate-50/70 dark:bg-white/[0.025] py-2 pr-3 rounded-r-lg">
               {children}
-            </code>
+            </blockquote>
           ),
-          p: ({ children }) => <p className="mb-1.5 last:mb-0 leading-relaxed break-words [overflow-wrap:anywhere]">{children}</p>,
+          hr: () => <hr className="my-4 border-slate-200 dark:border-white/10" />,
+          table: ({ children }) => (
+            <div className="my-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+              <table className="w-full text-left text-xs border-collapse">{children}</table>
+            </div>
+          ),
+          thead: ({ children }) => <thead className="bg-slate-50 dark:bg-white/[0.04] border-b border-slate-200 dark:border-white/10">{children}</thead>,
+          th: ({ children }) => <th className="px-3 py-2 font-semibold text-slate-700 dark:text-slate-200">{children}</th>,
+          td: ({ children }) => <td className="px-3 py-2 border-t border-slate-100 dark:border-white/6">{children}</td>,
           a: ({ href, children, ...props }) => (
             <a
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className={isUser
-                ? "font-bold hover:underline"
-                : "text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 underline"
-              }
+              className="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 underline underline-offset-2"
               {...props}
             >
               {children}

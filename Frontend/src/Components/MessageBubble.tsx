@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import type { ThinkingStepItem } from '../Context/ChatContext'
 
 
-import { X, Paperclip, Send, Edit2, Copy, ChevronLeft, ChevronRight, MessageSquare, GitBranch, AlertTriangle, RotateCw } from 'lucide-react'
+import { X, Paperclip, Send, Edit2, Copy, Check, ChevronLeft, ChevronRight, MessageSquare, GitBranch, AlertTriangle, RotateCw } from 'lucide-react'
 
 export interface FileInfo {
   name: string
@@ -52,9 +52,21 @@ export interface MessageLike {
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.tiff'])
 const TEXT_EXTS = new Set(['.txt', '.md', '.json', '.js', '.ts', '.py', '.cpp', '.c', '.h', '.html', '.css', '.csv'])
 
-const bubbleBase = 'px-4 py-2.5 text-sm leading-relaxed rounded-2xl shadow-sm max-w-full break-words [overflow-wrap:anywhere]'
-const userBubble = `${bubbleBase} bg-blue-600 text-white rounded-tr-sm`
-const assistantBubble = `${bubbleBase} rounded-tl-sm`
+const bubbleBase = 'text-sm leading-relaxed max-w-full break-words [overflow-wrap:anywhere]'
+const userBubble = `${bubbleBase} px-4 py-2.5 rounded-2xl border shadow-2xs`
+const assistantBubble = `${bubbleBase} py-0.5`
+
+const AiAvatar = () => (
+  <div className="w-7 h-7 rounded-full overflow-hidden shrink-0 shadow-xs ring-1 ring-black/10 dark:ring-white/15 bg-[#090d16]">
+    <img src="/logo.png" alt="ChatAI" className="w-full h-full object-cover" />
+  </div>
+)
+
+const UserAvatar = () => (
+  <div className="w-7 h-7 rounded-full bg-linear-to-br from-slate-700 to-slate-900 dark:from-indigo-500 dark:to-violet-600 flex items-center justify-center text-white text-xs font-semibold shrink-0 shadow-xs">
+    A
+  </div>
+)
 
 // ─── Text-file attachment (code-block style card) ──────────────────────────
 const TextFileAttachmentCard = ({
@@ -196,10 +208,8 @@ export const MessageBubble = ({
 
   if (isEditing) {
     return (
-      <div className={`flex items-start gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
-        <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mb-0.5 shadow-xs overflow-hidden ${isUser ? 'bg-linear-to-br from-blue-500 to-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 dark:opacity-100'}`}>
-          {isUser ? 'A' : <img src="/favicon.ico" alt="AI" className="w-full h-full object-cover scale-150" />}
-        </div>
+      <div className={`flex items-start gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+        {isUser ? <UserAvatar /> : <AiAvatar />}
 
         <div className={`flex flex-col gap-2 max-w-[80%] ${isUser ? 'items-end' : 'items-start'}`}>
           <div className={`bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl px-4 py-3 shadow-sm w-full`}>
@@ -332,7 +342,7 @@ export const MessageBubble = ({
   }
 
   return (
-    <div className={`relative flex items-start gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+    <div className={`group/msg relative flex items-start gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
       {/* Thread connector line on main timeline */}
       {isActiveThread && (
         <div
@@ -347,10 +357,8 @@ export const MessageBubble = ({
           <MessageSquare size={12} className="text-amber-500 ml-0.5" />
         </div>
       )}
-        <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mb-0.5 shadow-xs overflow-hidden ${isUser ? 'bg-gradient-to-br from-blue-500 to-indigo-600 text-white' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600'}`}>
-          {isUser ? 'A' : <img src="/favicon.ico" alt="AI" className="w-full h-full object-cover scale-150" />}
-        </div>
-      <div className={`flex flex-col gap-1 w-full min-w-0 max-w-[80%] ${isUser ? 'items-end' : 'items-start'}`}>
+      {isUser ? <UserAvatar /> : <AiAvatar />}
+      <div className={`flex flex-col gap-1.5 w-full min-w-0 ${isUser ? 'max-w-[78%] items-end' : 'flex-1 items-start'}`}>
         {msg.role === 'assistant' && (msg.reasoning || msg.toolCalls?.length || msg.thinkingSteps?.length) && (
           <ThinkingBlock
             reasoning={msg.reasoning}
@@ -363,7 +371,9 @@ export const MessageBubble = ({
         {isTextFile && fileInfo ? (
           <div
             className={`${isUser ? userBubble : assistantBubble} relative group`}
-            style={!isUser ? { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)', color: 'var(--text-primary)' } : undefined}
+            style={isUser
+              ? { backgroundColor: 'var(--bg-user-bubble)', borderColor: 'var(--border-light)', color: 'var(--text-primary)' }
+              : { color: 'var(--text-primary)' }}
           >
             <div className="flex flex-col gap-2">
               <TextFileAttachmentCard
@@ -372,7 +382,7 @@ export const MessageBubble = ({
                 onOpen={() => onOpenTextPreview(fileInfo.name, msg.file || '')}
               />
               {msg.content && (
-                <div className={`pt-2 border-t ${isUser ? 'border-white/20' : 'border-gray-100 dark:border-gray-700/60'}`}>
+                <div className="pt-2 border-t border-slate-200/70 dark:border-white/10">
                   <MarkdownRenderer content={msg.content} isUser={isUser} />
                 </div>
               )}
@@ -380,8 +390,10 @@ export const MessageBubble = ({
           </div>
         ) : (fileInfo || msg.content || isUser) ? (
           <div
-            className={`${isUser ? userBubble : assistantBubble} relative group`}
-            style={!isUser ? { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-light)', color: 'var(--text-primary)' } : undefined}
+            className={`${isUser ? userBubble : assistantBubble} relative group w-full`}
+            style={isUser
+              ? { backgroundColor: 'var(--bg-user-bubble)', borderColor: 'var(--border-light)', color: 'var(--text-primary)' }
+              : { color: 'var(--text-primary)' }}
           >
             {fileInfo ? (
               <div className="flex flex-col gap-2">
@@ -392,7 +404,7 @@ export const MessageBubble = ({
                   formatFileSize={formatFileSize}
                 />
                 {msg.content && (
-                  <div className="border-t border-white/20 dark:border-gray-700/60 pt-2 mt-1">
+                  <div className="border-t border-slate-200/70 dark:border-white/10 pt-2 mt-1">
                     <MarkdownRenderer content={msg.content} isUser={isUser} />
                   </div>
                 )}
@@ -403,7 +415,7 @@ export const MessageBubble = ({
           </div>
         ) : null}
 
-        <div className="flex items-center gap-3 px-1 mt-0 text-[11px] text-gray-400 dark:text-gray-500 select-none">
+        <div className="flex items-center gap-2.5 px-1 mt-0 text-[11px] text-slate-400 dark:text-slate-500 select-none">
           <span>{formatTime(msg.createdAt)}</span>
           {msg.isEdited && (
             <span>(edited)</span>
@@ -492,11 +504,11 @@ export const MessageBubble = ({
                 setCopied(true)
                 setTimeout(() => setCopied(false), 2000)
               }}
-              className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-md transition-colors text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 flex items-center gap-1 cursor-pointer"
+              className="p-1 hover:bg-black/5 dark:hover:bg-white/8 rounded-md transition-colors text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center gap-1 cursor-pointer"
               title="Copy message"
             >
-              <Copy size={12} />
-              {copied && <span className="text-[10px] text-blue-500">Copied!</span>}
+              {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+              {copied && <span className="text-[10px] text-emerald-500 font-medium">Copied</span>}
             </button>
           )}
 

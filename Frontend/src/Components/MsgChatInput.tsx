@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react'
-import { Send, Square, Paperclip, X, AlertTriangle, Cpu, Image, FileText, Camera, Code, Mic, Loader2, GraduationCap } from 'lucide-react'
+import { Square, Paperclip, X, AlertTriangle, Cpu, Image, FileText, Camera, Code, Mic, Loader2, GraduationCap, ArrowUp } from 'lucide-react'
 import { ModelSelector } from './ModelSelector'
 import { transcribeAudio, getSpeechStatus } from '../API/Speech'
 
@@ -372,14 +372,8 @@ export const MsgChatInput = ({
   }
 
   return (
-    <div
-      className="px-4 sm:px-6 pb-4 pt-2 shrink-0"
-      style={{
-        backgroundColor: 'var(--bg-navbar)',
-        borderTop: '1px solid var(--border-medium)'
-      }}
-    >
-      <div className="relative max-w-4xl mx-auto">
+    <div className="px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4 pt-2 shrink-0">
+      <div className="relative max-w-3xl mx-auto w-full">
 
 
         {/* File Attachment Upload Preview Box */}
@@ -476,12 +470,12 @@ export const MsgChatInput = ({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`flex items-end gap-2 rounded-2xl border px-3 py-2.5 shadow-sm transition-all ${!speechBusy ? 'focus-within:ring-1 focus-within:ring-amber-400/30' : ''} ${errorMessage ? 'border-red-300 dark:border-red-900/60' : ''}`}
+          className={`flex flex-col gap-2 rounded-2xl border px-3.5 pt-3 pb-2.5 shadow-sm transition-all ${!speechBusy ? 'focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-400/60 dark:focus-within:border-indigo-500/50' : ''} ${errorMessage ? 'border-red-300 dark:border-red-900/60' : ''}`}
           style={{
-            backgroundColor: speechBusy ? (isRecording ? (voiceDetected ? 'rgba(99,102,241,0.04)' : 'rgba(239,68,68,0.03)') : 'rgba(59,130,246,0.03)') : 'var(--bg-card)',
-            border: errorMessage
+            backgroundColor: speechBusy ? (isRecording ? (voiceDetected ? 'rgba(99,102,241,0.06)' : 'rgba(239,68,68,0.04)') : 'rgba(59,130,246,0.04)') : 'var(--bg-card)',
+            borderColor: errorMessage
               ? undefined
-              : `1.5px solid ${speechBusy ? (isRecording ? (voiceDetected ? 'rgba(99,102,241,0.35)' : 'rgba(239,68,68,0.30)') : 'rgba(59,130,246,0.30)') : 'var(--border-medium)'}`
+              : speechBusy ? (isRecording ? (voiceDetected ? 'rgba(99,102,241,0.35)' : 'rgba(239,68,68,0.30)') : 'rgba(59,130,246,0.30)') : 'var(--border-medium)'
           }}
         >
           <input 
@@ -493,7 +487,7 @@ export const MsgChatInput = ({
           />
 
           {speechBusy ? (
-            <div className="flex items-center gap-3 w-full min-h-[40px] animate-in fade-in duration-150">
+            <div className="flex items-center gap-3 w-full min-h-[44px] animate-in fade-in duration-150">
               <div className="relative shrink-0 ml-1">
                 <div className={`h-2.5 w-2.5 rounded-full ${isRecording ? (voiceDetected ? 'bg-indigo-500' : 'bg-red-500') : 'bg-blue-500'}`} />
                 {isRecording && <div className={`absolute inset-0 rounded-full animate-ping opacity-60 ${voiceDetected ? 'bg-indigo-500' : 'bg-red-500'}`} />}
@@ -517,7 +511,7 @@ export const MsgChatInput = ({
                 <p className={`text-sm font-semibold ${isRecording ? (voiceDetected ? 'text-indigo-600 dark:text-indigo-400' : 'text-red-600 dark:text-red-400') : 'text-blue-600 dark:text-blue-400'}`}>
                   {transcribing ? 'Transcribing your voice…' : voiceDetected ? 'Listening…' : 'Speak now — tap Stop when done'}
                 </p>
-                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                   {isRecording
                     ? (interimText ? `"${interimText}"` : 'Voice input is active. Your message will appear here after processing.')
                     : 'Your message will appear in the input box for review before sending.'}
@@ -541,43 +535,6 @@ export const MsgChatInput = ({
             </div>
           ) : (
             <>
-              {/* Attachment Actions Selector Menu */}
-              <div className="relative" ref={menuRef}>
-                <button 
-                  onClick={() => !uploading && !errorMessage && !speechBusy && setIsMenuOpen(!isMenuOpen)} 
-                  disabled={uploading || !!errorMessage || speechBusy} 
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 mb-0.5 ${
-                    isMenuOpen ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-white' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-                  }`} 
-                  title="Attach features"
-                >
-                  <Paperclip size={17} />
-                </button>
-
-                {/* Float Dropdown Action List */}
-                {isMenuOpen && (
-                  <div className="absolute bottom-full left-0 mb-2 w-56 bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200">
-                    <button onClick={() => triggerNativeUpload('image/*')} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                      <Image size={15} className="text-blue-500" />
-                      <span>Upload image</span>
-                    </button>
-                    <button onClick={() => triggerNativeUpload('.pdf,.doc,.docx,.txt,.csv,.json')} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                      <FileText size={15} className="text-purple-500" />
-                      <span>Upload document</span>
-                    </button>
-                    <button onClick={startCamera} className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                      <Camera size={15} className="text-emerald-500" />
-                      <span>Photo (Camera snap)</span>
-                    </button>
-                    <div className="h-px bg-gray-100 dark:bg-gray-700/60 my-1" />
-                    <button onClick={() => { setIsMenuOpen(false); setIsCodeModalOpen(true); }} className="w-full px-3 py-2 text-left text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2.5 transition-colors cursor-pointer">
-                      <Cpu size={15} className="text-indigo-500" />
-                      <span>Inject Code RAG Context</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
               <textarea
                 ref={textareaRef}
                 value={input}
@@ -585,81 +542,130 @@ export const MsgChatInput = ({
                 onKeyDown={handleKeyDown}
                 onPaste={(e) => { handleTextPaste(e); handlePaste(e); }}
                 disabled={!!errorMessage || speechBusy}
-                placeholder={errorMessage ? "Resolve engine block exception to continue..." : "Message…"}
+                placeholder={errorMessage ? "Resolve engine block exception to continue..." : "Ask anything…"}
                 rows={1}
-                className="flex-1 bg-transparent resize-none outline-none text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 max-h-40 py-0.5 leading-relaxed disabled:opacity-50"
+                className="w-full bg-transparent resize-none outline-none text-[14.5px] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 max-h-44 leading-relaxed disabled:opacity-50 px-0.5"
               />
-              {/* Token count indicator */}
-              <div className="text-[10px] text-gray-400 dark:text-gray-500 whitespace-nowrap ml-2 shrink-0">
-                {tokenCount} tokens
-              </div>
 
-              {/* Combined Tier Selector & Action Trigger Wrapper Group */}
-              <div className="flex items-center gap-2 shrink-0 mb-0.5">
-                {selectedModel !== 'small' && onToggleResearchPaperMode && (
-                  <button
-                    type="button"
-                    onClick={onToggleResearchPaperMode}
-                    disabled={loading || uploading || speechBusy}
-                    aria-pressed={researchPaperMode}
-                    title={
-                      researchPaperMode
-                        ? 'Research Paper Mode ON: SearXNG searches only academic research papers'
-                        : 'Research Paper Mode OFF: click to restrict SearXNG to research papers only'
-                    }
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-xs sm:text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                      researchPaperMode
-                        ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-400 dark:border-indigo-500/60 text-indigo-700 dark:text-indigo-300 shadow-xs'
-                        : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
-                    }`}
-                  >
-                    <GraduationCap size={13} />
-                    <span className="hidden sm:inline">Papers</span>
-                  </button>
-                )}
+              {/* Bottom Composer Toolbar */}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-1.5">
+                  {/* Attachment Actions Selector Menu */}
+                  <div className="relative" ref={menuRef}>
+                    <button 
+                      onClick={() => !uploading && !errorMessage && !speechBusy && setIsMenuOpen(!isMenuOpen)} 
+                      disabled={uploading || !!errorMessage || speechBusy} 
+                      className={`p-1.5 rounded-xl transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                        isMenuOpen ? 'bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white' : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                      }`} 
+                      title="Attach files or context"
+                    >
+                      <Paperclip size={17} />
+                    </button>
 
-                <ModelSelector
-                  value={selectedModel || 'small'}
-                  onChange={setSelectedModel}
-                  disabled={loading || uploading || speechBusy}
-                  size="compact"
-                />
+                    {/* Float Dropdown Action List */}
+                    {isMenuOpen && (
+                      <div className="absolute bottom-full left-0 mb-2 w-56 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200">
+                        <button onClick={() => triggerNativeUpload('image/*')} className="w-full px-3 py-2 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors cursor-pointer">
+                          <Image size={15} className="text-blue-500" />
+                          <span>Upload image</span>
+                        </button>
+                        <button onClick={() => triggerNativeUpload('.pdf,.doc,.docx,.txt,.csv,.json')} className="w-full px-3 py-2 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors cursor-pointer">
+                          <FileText size={15} className="text-purple-500" />
+                          <span>Upload document</span>
+                        </button>
+                        <button onClick={startCamera} className="w-full px-3 py-2 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors cursor-pointer">
+                          <Camera size={15} className="text-emerald-500" />
+                          <span>Photo (Camera snap)</span>
+                        </button>
+                        <div className="h-px bg-slate-100 dark:bg-white/10 my-1" />
+                        <button onClick={() => { setIsMenuOpen(false); setIsCodeModalOpen(true); }} className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors cursor-pointer">
+                          <Cpu size={15} className="text-indigo-500" />
+                          <span>Inject Code RAG Context</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
 
-                {/* Voice → text (ASR) mic button */}
-                <button
-                  onClick={handleMicClick}
-                  disabled={transcribing || !!errorMessage || loading || uploading}
-                  className={`relative p-1.5 rounded-lg transition-all duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
-                    isRecording
-                      ? 'bg-red-500 hover:bg-red-600 text-white shadow-md shadow-red-500/30 scale-110'
-                      : transcribing
-                      ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30'
-                      : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-                  }`}
-                  title={isRecording ? 'Stop recording & transcribe' : transcribing ? 'Processing voice…' : 'Record voice message'}
-                >
-                  {transcribing
-                    ? <Loader2 size={15} className="animate-spin" />
-                    : <Mic size={15} />
-                  }
-                  {isRecording && (
-                    <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-red-300 animate-ping" />
+                  {selectedModel !== 'small' && onToggleResearchPaperMode && (
+                    <button
+                      type="button"
+                      onClick={onToggleResearchPaperMode}
+                      disabled={loading || uploading || speechBusy}
+                      aria-pressed={researchPaperMode}
+                      title={
+                        researchPaperMode
+                          ? 'Research Paper Mode ON: SearXNG searches only academic research papers'
+                          : 'Research Paper Mode OFF: click to restrict SearXNG to research papers only'
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-xs sm:text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        researchPaperMode
+                          ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-400 dark:border-indigo-500/60 text-indigo-700 dark:text-indigo-300'
+                          : 'bg-slate-50 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      <GraduationCap size={13} />
+                      <span className="hidden sm:inline">Papers</span>
+                    </button>
                   )}
-                </button>
+                </div>
 
-                {loading || uploading ? (
-                  <button onClick={stopGeneration} className="p-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white transition-colors cursor-pointer" title={uploading ? 'Cancel upload' : 'Stop generation'}>
-                    <Square size={15} fill="white" />
-                  </button>
-                ) : (
-                  <button 
-                    onClick={() => handleSendAction()} 
-                    disabled={speechBusy || (!input.trim() && !pendingFile && !pendingCode) || !!errorMessage}
-                    className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 dark:disabled:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors cursor-pointer"
+                {/* Right Controls: Tokens, Model Selector, Mic, Send */}
+                <div className="flex items-center gap-2 shrink-0">
+                  {tokenCount > 0 && (
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
+                      {tokenCount} tokens
+                    </span>
+                  )}
+
+                  <ModelSelector
+                    value={selectedModel || 'small'}
+                    onChange={setSelectedModel}
+                    disabled={loading || uploading || speechBusy}
+                    size="compact"
+                  />
+
+                  {/* Voice → text (ASR) mic button */}
+                  <button
+                    onClick={handleMicClick}
+                    disabled={transcribing || !!errorMessage || loading || uploading}
+                    className={`relative p-1.5 rounded-xl transition-all duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                      isRecording
+                        ? 'bg-red-500 hover:bg-red-600 text-white shadow-md shadow-red-500/30 scale-110'
+                        : transcribing
+                        ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30'
+                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                    }`}
+                    title={isRecording ? 'Stop recording & transcribe' : transcribing ? 'Processing voice…' : 'Record voice message'}
                   >
-                    <Send size={15} />
+                    {transcribing
+                      ? <Loader2 size={16} className="animate-spin" />
+                      : <Mic size={16} />
+                    }
+                    {isRecording && (
+                      <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-red-300 animate-ping" />
+                    )}
                   </button>
-                )}
+
+                  {loading || uploading ? (
+                    <button
+                      onClick={stopGeneration}
+                      className="w-8 h-8 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer shadow-xs"
+                      title={uploading ? 'Cancel upload' : 'Stop generation'}
+                    >
+                      <Square size={13} fill="white" />
+                    </button>
+                  ) : (
+                    <button 
+                      onClick={() => handleSendAction()} 
+                      disabled={speechBusy || (!input.trim() && !pendingFile && !pendingCode) || !!errorMessage}
+                      className="w-8 h-8 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 disabled:bg-slate-200 dark:disabled:bg-white/10 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                      title="Send message"
+                    >
+                      <ArrowUp size={16} strokeWidth={2.4} />
+                    </button>
+                  )}
+                </div>
               </div>
             </>
           )}

@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState, useMemo, useCallback } from 'react'
-import { Camera, X, Info } from 'lucide-react'
+import { Camera, X, Info, Code2, Globe, FileSearch, Lightbulb } from 'lucide-react'
 import { getMsgs } from '../API/Msg'
 import api from '../Auth/AxiosHelper'
 import { useSendMessage } from './Hook/useSendMessage'
@@ -372,13 +372,46 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
     <div className="flex h-full relative overflow-hidden" style={{ backgroundColor: 'var(--bg-chat)' }}>
       {/* Main chat column */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-        <div id="active-chat-stream" onScroll={handleScroll} className="flex-1 overflow-y-auto [overflow-anchor:none] px-4 sm:px-6 py-6 space-y-5 min-h-0">
+        <div id="active-chat-stream" onScroll={handleScroll} className="flex-1 overflow-y-auto [overflow-anchor:none] px-3.5 sm:px-6 py-4 sm:py-6 min-h-0">
+          <div className="max-w-3xl mx-auto w-full space-y-6 min-h-full flex flex-col">
         {mainMessages.length === 0 && !sendHook.loading && (
-          <div className="flex flex-col items-center justify-center h-full gap-3 select-none">
-            <div className="w-12 h-12 rounded-2xl bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md">
-              <span className="text-white text-xl">✦</span>
+          <div className="flex-1 flex flex-col items-center justify-center py-8 px-2 select-none animate-in fade-in duration-300">
+            <div className="w-12 h-12 rounded-2xl overflow-hidden shadow-lg shadow-cyan-500/15 mb-5 ring-1 ring-black/10 dark:ring-white/15 bg-[#090d16]">
+              <img src="/logo.png" alt="ChatAI" className="w-full h-full object-cover" />
             </div>
-            <p className="text-gray-400 dark:text-gray-500 text-sm font-medium">Start a conversation</p>
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-center mb-2" style={{ color: 'var(--text-primary)' }}>
+              How can I help you today?
+            </h1>
+            <p className="text-sm text-center max-w-md mb-8" style={{ color: 'var(--text-secondary)' }}>
+              Ask a question, analyze code, run Python, or search the web with step-by-step reasoning.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-xl">
+              {[
+                { icon: Lightbulb, title: 'Explain a concept', prompt: 'Explain how Server-Sent Events (SSE) work compared to WebSockets with a clear example.' },
+                { icon: Code2, title: 'Write & run Python', prompt: 'Write a Python script to benchmark sorting algorithms and summarize the results.' },
+                { icon: Globe, title: 'Research the web', prompt: 'Search for the latest best practices in React 19 performance optimization.' },
+                { icon: FileSearch, title: 'Review architecture', prompt: 'Help me design a clean, scalable API rate-limiting strategy for a Node.js backend.' },
+              ].map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => sendHook.setInput(item.prompt)}
+                    className="group flex items-start gap-3 p-3.5 rounded-2xl text-left transition-all duration-150 cursor-pointer border bg-slate-50/70 hover:bg-slate-100/90 dark:bg-white/[0.03] dark:hover:bg-white/[0.06] border-slate-200/80 dark:border-white/[0.08] hover:border-indigo-300/70 dark:hover:border-indigo-500/40"
+                  >
+                    <div className="p-2 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] text-indigo-500 dark:text-indigo-400 shrink-0 group-hover:scale-105 transition-transform">
+                      <Icon size={15} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold mb-0.5" style={{ color: 'var(--text-primary)' }}>{item.title}</p>
+                      <p className="text-[11.5px] line-clamp-2 leading-snug" style={{ color: 'var(--text-secondary)' }}>{item.prompt}</p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
           </div>
         )}
 
@@ -424,8 +457,10 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
         })}
 
         {showTypingIndicator && (
-          <div className="flex items-center gap-2.5 pl-0.5 animate-in fade-in duration-200">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs shrink-0 shadow-sm ring-1 ring-black/5 dark:ring-white/10">✦</div>
+          <div className="flex items-center gap-3 animate-in fade-in duration-200">
+            <div className="w-7 h-7 rounded-full overflow-hidden shrink-0 shadow-xs ring-1 ring-black/10 dark:ring-white/15 bg-[#090d16]">
+              <img src="/logo.png" alt="ChatAI" className="w-full h-full object-cover" />
+            </div>
             {sendHook.uploading ? (
               <ThinkingIndicator label="Uploading..." />
             ) : sendHook.activeTool ? (
@@ -436,16 +471,19 @@ export const Msg = ({ chatId }: { chatId?: string }) => {
           </div>
         )}
           <div ref={bottomRef} />
+          </div>
         </div>
 
         {/* Proactive notice: no AI provider configured */}
         {apiConfigured === false && (
-          <div className="mb-3 flex items-start gap-2.5 p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 dark:bg-amber-950/20 dark:border-amber-800/40 text-amber-800 dark:text-amber-300">
-            <Info size={16} className="mt-0.5 shrink-0 text-amber-500" />
-            <p className="text-xs leading-relaxed">
-              AI APIs have not been configured yet. Ask your administrator to add provider API keys in
-              <span className="font-semibold"> Admin → AI APIs</span>. You won't be able to get responses until one is set up.
-            </p>
+          <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 mb-2">
+            <div className="flex items-start gap-2.5 p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 dark:bg-amber-950/20 dark:border-amber-800/40 text-amber-800 dark:text-amber-300">
+              <Info size={16} className="mt-0.5 shrink-0 text-amber-500" />
+              <p className="text-xs leading-relaxed">
+                AI APIs have not been configured yet. Ask your administrator to add provider API keys in
+                <span className="font-semibold"> Admin → AI APIs</span>. You won't be able to get responses until one is set up.
+              </p>
+            </div>
           </div>
         )}
 

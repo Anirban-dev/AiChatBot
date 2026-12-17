@@ -172,45 +172,43 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
       <div
         style={{
           backgroundColor: 'var(--bg-sidebar)',
-          borderRight: '1px solid var(--border-medium)'
+          borderRight: '1px solid var(--border-light)'
         }}
         className={`
-          h-screen flex flex-col transition-[width,transform] duration-300 ease-in-out
+          h-full flex flex-col transition-[width,transform] duration-300 ease-in-out
           ${isMobile
-            ? `fixed top-0 left-0 z-50 w-72 transform ${collapsed ? '-translate-x-full' : 'translate-x-0'}`
-            : `${collapsed ? 'w-20' : 'w-72'}`
+            ? `fixed top-0 bottom-0 left-0 z-50 w-72 transform ${collapsed ? '-translate-x-full' : 'translate-x-0'}`
+            : `${collapsed ? 'w-[68px]' : 'w-68'}`
           }
         `}
       >
-        <div className="flex items-center justify-between px-4 py-4 h-16" style={{ borderBottom: '1px solid var(--border-medium)' }}>
-          <div className={`overflow-hidden transition-all duration-200 ${collapsed ? 'w-0 opacity-0' : 'w-auto opacity-100'}`}>
-            <span className="text-base font-bold tracking-tight pl-1" style={{ color: 'var(--text-primary)' }}>ChatAI</span>
+        <div className="flex items-center justify-between px-4 h-14 shrink-0" style={{ borderBottom: '1px solid var(--border-light)' }}>
+          <div className={`flex items-center gap-2.5 overflow-hidden transition-all duration-200 ${collapsed ? 'w-0 opacity-0' : 'w-auto opacity-100'}`}>
+            <img src="/logo.png" alt="ChatAI" className="w-7 h-7 rounded-lg object-cover shrink-0 shadow-xs ring-1 ring-black/10 dark:ring-white/15" />
+            <span className="text-sm font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>ChatAI</span>
           </div>
           <button
             onClick={toggleSidebar}
-            className="p-2 rounded-xl transition-all cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 hover:bg-black/5 dark:hover:bg-white/5"
             style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={e => (e.currentTarget.style.backgroundColor = 'var(--border-light)')}
-            onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'transparent')}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+            {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
           </button>
         </div>
 
-        <div className="px-3 pt-4 pb-2 space-y-1.5">
+        <div className="px-3 pt-3 pb-2 space-y-1.5">
           <Link
             to="/"
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl
-              text-sm font-semibold shadow-sm transition-all duration-200 cursor-pointer
-              ${collapsed ? 'justify-center px-3 py-3' : ''}
+            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl
+              text-sm font-medium transition-all duration-150 cursor-pointer
+              bg-white dark:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/[0.1]
+              border border-slate-200/80 dark:border-white/[0.08] shadow-2xs
+              ${collapsed ? 'justify-center px-2.5' : ''}
             `}
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-medium)',
-              color: 'var(--text-primary)'
-            }}
+            style={{ color: 'var(--text-primary)' }}
           >
-            <Plus size={18} className="shrink-0 text-amber-500" />
+            <Plus size={16} className="shrink-0 text-indigo-500 dark:text-indigo-400" />
             <span className={`transition-all duration-200 whitespace-nowrap ${collapsed ? 'hidden' : 'block'}`}>
               New chat
             </span>
@@ -218,19 +216,17 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
 
           <button
             onClick={() => setIsSearchOpen(true)}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl
-              text-xs font-medium transition-all duration-200 cursor-pointer
-              ${collapsed ? 'justify-center px-3' : ''}
+            className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl
+              text-xs font-medium transition-all duration-150 cursor-pointer
+              hover:bg-black/[0.04] dark:hover:bg-white/[0.05]
+              border border-transparent hover:border-slate-200/70 dark:hover:border-white/[0.07]
+              ${collapsed ? 'justify-center px-2.5' : ''}
             `}
-            style={{
-              backgroundColor: 'var(--border-light)',
-              border: '1px solid var(--border-medium)',
-              color: 'var(--text-secondary)'
-            }}
+            style={{ color: 'var(--text-secondary)' }}
           >
-            <Search size={16} className="shrink-0" style={{ color: 'var(--text-secondary)' }} />
+            <Search size={15} className="shrink-0 opacity-75" />
             <span className={`transition-all duration-200 whitespace-nowrap ${collapsed ? 'hidden' : 'block'}`}>
-              Search history...
+              Search chats…
             </span>
           </button>
         </div>
@@ -251,10 +247,10 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
                   onContextMenu={e => handleRightClick(e, chat.id)}
                   title={!chat.title || chat.title === chat.id ? 'New Chat' : chat.title}
                   className={({ isActive }) =>
-                    `flex items-center justify-center p-3 rounded-xl transition-all duration-200 cursor-pointer ${
+                    `flex items-center justify-center p-2.5 rounded-xl transition-all duration-150 cursor-pointer ${
                       isActive
-                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium'
-                        : 'text-gray-500 dark:text-gray-400 hover:bg-gray-200/50 dark:hover:bg-gray-800/40 hover:text-gray-900 dark:hover:text-white'
+                        ? 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 font-medium'
+                        : 'text-slate-500 dark:text-slate-400 hover:bg-black/5 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                     }`
                   }
                 >
@@ -265,9 +261,9 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
           ) : (
             <>
               {pinnedChats.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="px-3 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1" style={{ color: 'var(--accent)', opacity: 0.7 }}>
-                    <Pin size={10} className="inline" /> Pinned
+                <div className="space-y-1">
+                  <p className="px-3 text-[10.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 text-slate-400 dark:text-slate-500">
+                    <Pin size={10} className="inline text-indigo-500 dark:text-indigo-400" /> Pinned
                   </p>
                   <div className="space-y-0.5">
                     {pinnedChats.map(chat => (
@@ -275,10 +271,9 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
                         <form
                           key={chat.id}
                           onSubmit={(e) => handleRenameSubmit(e, chat.id)}
-                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl"
-                          style={{ backgroundColor: 'var(--border-light)', border: '1px solid var(--accent)', opacity: 0.5 }}
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-indigo-500/50 bg-indigo-500/5"
                         >
-                          <MessageSquare size={16} className="shrink-0 text-amber-500" />
+                          <MessageSquare size={15} className="shrink-0 text-indigo-500" />
                           <input
                             autoFocus
                             value={newTitle}
@@ -295,17 +290,14 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
                           to={`/${chat.id}`}
                           onContextMenu={e => handleRightClick(e, chat.id)}
                           className={({ isActive }) =>
-                            `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-200 cursor-pointer ${
+                            `group flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-all duration-150 cursor-pointer ${
                               isActive
-                                ? 'bg-amber-500/15 dark:bg-amber-500/10 font-semibold'
-                                : 'hover:bg-amber-500/8 dark:hover:bg-white/5'
+                                ? 'bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-medium'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-slate-900 dark:hover:text-slate-200'
                             }`
                           }
-                          style={({ isActive }) => ({
-                            color: isActive ? 'var(--accent)' : 'var(--text-secondary)'
-                          })}
                         >
-                          <Pin size={14} className="shrink-0 text-amber-500/80" />
+                          <Pin size={13} className="shrink-0 text-indigo-500/80 dark:text-indigo-400/80" />
                           <span className="truncate flex-1">
                             {!chat.title || chat.title === chat.id ? 'New Chat' : chat.title}
                           </span>
@@ -316,8 +308,8 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
                 </div>
               )}
               {grouped.map(([label, items]) => (
-                <div key={label} className="space-y-1.5">
-                  <p className="px-3 text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)', opacity: 0.7 }}>
+                <div key={label} className="space-y-1">
+                  <p className="px-3 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                     {label}
                   </p>
                   <div className="space-y-0.5">
@@ -326,10 +318,9 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
                         <form
                           key={chat.id}
                           onSubmit={(e) => handleRenameSubmit(e, chat.id)}
-                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl"
-                          style={{ backgroundColor: 'var(--border-light)', border: '1px solid var(--accent)', opacity: 0.5 }}
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-indigo-500/50 bg-indigo-500/5"
                         >
-                          <MessageSquare size={16} className="shrink-0 text-amber-500" />
+                          <MessageSquare size={15} className="shrink-0 text-indigo-500" />
                           <input
                             autoFocus
                             value={newTitle}
@@ -346,17 +337,14 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
                           to={`/${chat.id}`}
                           onContextMenu={e => handleRightClick(e, chat.id)}
                           className={({ isActive }) =>
-                            `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-200 cursor-pointer ${
+                            `group flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-all duration-150 cursor-pointer ${
                               isActive
-                                ? 'bg-amber-500/15 dark:bg-amber-500/10 font-semibold'
-                                : 'hover:bg-amber-500/8 dark:hover:bg-white/5'
+                                ? 'bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-medium'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-slate-900 dark:hover:text-slate-200'
                             }`
                           }
-                          style={({ isActive }) => ({
-                            color: isActive ? 'var(--accent)' : 'var(--text-secondary)'
-                          })}
                         >
-                          <MessageSquare size={16} className="shrink-0 opacity-60 group-hover:opacity-100 transition-opacity" />
+                          <MessageSquare size={15} className="shrink-0 opacity-55 group-hover:opacity-90 transition-opacity" />
                           <span className="truncate flex-1">
                             {!chat.title || chat.title === chat.id ? 'New Chat' : chat.title}
                           </span>
@@ -371,12 +359,9 @@ const Sidebar = ({ isMobile, collapsed, setCollapsed }: SidebarProps) => {
         </div>
 
         {!collapsed && (
-          <div className="px-3 py-3" style={{ borderTop: '1px solid var(--border-medium)' }}>
-            <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-all duration-200"
-              onMouseEnter={e => (e.currentTarget.style.backgroundColor = 'var(--border-light)')}
-              onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'transparent')}
-            >
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-sm">
+          <div className="px-3 py-2.5" style={{ borderTop: '1px solid var(--border-light)' }}>
+            <div className="flex items-center gap-3 px-2.5 py-2 rounded-xl cursor-pointer transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.05]">
+              <div className="w-8 h-8 rounded-full bg-linear-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white text-xs font-semibold shrink-0 shadow-xs">
                 {currentUser.name.charAt(0).toUpperCase()}
               </div>
               <div className="flex-1 min-w-0">

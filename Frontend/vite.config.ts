@@ -17,11 +17,13 @@ export default defineConfig({
     host: true,
     port: 5173,
     allowedHosts: [
-      '.apcorp.binaryabyss.com'
+      '.apcorp.binaryabyss.com',
+      '.ngrok-free.dev',
+      'immerse-royal-decoy.ngrok-free.dev'
     ],
     proxy: {
       '/api': {
-        target: 'http://localhost:3000', 
+        target: 'http://localhost:3001',
         changeOrigin: true,
         secure: false,
       }

@@ -25,15 +25,39 @@ function Chat() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    let wasMobile = window.innerWidth < 640
     const handleResize = () => {
       const mobile = window.innerWidth < 640
       setIsMobile(mobile)
-      if (mobile) setCollapsed(true)
-      else setCollapsed(false)
+      if (mobile !== wasMobile) {
+        setCollapsed(mobile)
+        wasMobile = mobile
+      }
     }
-    handleResize()
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  // Keep the fixed chat shell locked to the visible viewport on mobile (virtual keyboard & URL bar)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+
+    const syncViewportHeight = () => {
+      document.documentElement.style.setProperty('--visual-viewport-height', `${vv.height}px`)
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0)
+      }
+    }
+
+    syncViewportHeight()
+    vv.addEventListener('resize', syncViewportHeight)
+    vv.addEventListener('scroll', syncViewportHeight)
+    return () => {
+      vv.removeEventListener('resize', syncViewportHeight)
+      vv.removeEventListener('scroll', syncViewportHeight)
+      document.documentElement.style.removeProperty('--visual-viewport-height')
+    }
   }, [])
 
   // 2. Synchronize theme switches with DOM tree and save state choices locally
@@ -81,14 +105,14 @@ function Chat() {
   }, [chatId])
 
   return (
-    <div className="flex h-screen overflow-hidden" style={{ backgroundColor: 'var(--bg-page)' }}>
+    <div className="chat-app-shell flex" style={{ backgroundColor: 'var(--bg-page)' }}>
       <Sidebar
         isMobile={isMobile}
         collapsed={collapsed}
         setCollapsed={setCollapsed}
       />
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 h-full min-h-0 overflow-hidden">
         <Navbar
           dark={dark}
           setDark={setDark}
@@ -96,7 +120,7 @@ function Chat() {
           chatTitle={chat?.title}
         />
 
-        <div className="flex-1 min-h-0" style={{ backgroundColor: 'var(--bg-chat)' }}>
+        <div className="flex-1 min-h-0 overflow-hidden" style={{ backgroundColor: 'var(--bg-chat)' }}>
           {loading ? (
             <div className="flex items-center justify-center h-full">
               <ThinkingIndicator label="Loading chat..." />

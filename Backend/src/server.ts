@@ -19,7 +19,7 @@ const startServer = async () => {
     const { default: connectDB } = await import('./utils/connectDb');
     const { TierConfig, FREE_TIER_SEED } = await import('./models/tier');
 
-    const PORT = 3000;
+    const PORT = env.PORT;
 
     await connectDB();
 

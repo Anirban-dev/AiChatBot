@@ -46,33 +46,40 @@ const Navbar = ({ dark, setDark, toggleSidebar, chatTitle }: NavbarProps) => {
   return (
     <>
       <div
-        className="w-full h-14 px-4 flex items-center justify-between shrink-0 select-none"
+        className="w-full h-14 px-4 sm:px-5 flex items-center justify-between shrink-0 select-none backdrop-blur-md z-20"
         style={{
           backgroundColor: 'var(--bg-navbar)',
-          borderBottom: '1px solid var(--border-medium)'
+          borderBottom: '1px solid var(--border-light)'
         }}
       >
         
         {/* Left Elements */}
         <div className="flex items-center gap-3 min-w-0">
           <button
-            className="sm:hidden p-1.5 rounded-lg transition-colors cursor-pointer shrink-0"
+            className="sm:hidden p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 hover:bg-black/5 dark:hover:bg-white/5"
             style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={e => (e.currentTarget.style.backgroundColor = 'var(--border-light)')}
-            onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'transparent')}
             onClick={toggleSidebar}
+            aria-label="Open sidebar"
           >
             <Menu size={18} />
           </button>
-          {chatTitle && (
-            <p className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate max-w-65 hidden sm:block">
-              {chatTitle}
-            </p>
+          {chatTitle ? (
+            <div className="hidden sm:flex items-center gap-2 min-w-0">
+              <p className="text-sm font-medium truncate max-w-80" style={{ color: 'var(--text-primary)' }}>
+                {chatTitle}
+              </p>
+            </div>
+          ) : (
+            <div className="hidden sm:flex items-center gap-2">
+              <span className="text-xs font-medium px-2.5 py-1 rounded-full border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-white/[0.03]">
+                New conversation
+              </span>
+            </div>
           )}
         </div>
 
         {/* Center/Right Dynamic Actions Layout */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           
           {/* DELEGATED SELF-CONTAINED SEARCH ELEMENT */}
           <InPageSearch chatTitle={chatTitle} />
@@ -80,10 +87,10 @@ const Navbar = ({ dark, setDark, toggleSidebar, chatTitle }: NavbarProps) => {
           {/* Theme control toggle */}
           <button
             onClick={() => setDark(!dark)}
-            className="p-2 rounded-lg transition-colors cursor-pointer"
+            className="p-2 rounded-xl transition-colors cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
             style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={e => (e.currentTarget.style.backgroundColor = 'var(--border-light)')}
-            onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'transparent')}
+            title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
           >
             {dark ? <Sun size={17} /> : <Moon size={17} />}
           </button>
@@ -92,14 +99,14 @@ const Navbar = ({ dark, setDark, toggleSidebar, chatTitle }: NavbarProps) => {
           <div className="relative ml-1" ref={dropdownRef}>
             <button
               onClick={() => setDropdownOpen(v => !v)}
-              className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
             >
-              <div className="w-7 h-7 rounded-full bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-xs font-semibold select-none">
+              <div className="w-7 h-7 rounded-full bg-linear-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white text-xs font-semibold select-none shadow-xs">
                 {currentUser.name.charAt(0).toUpperCase()}
               </div>
               <ChevronDown
                 size={13}
-                className={`text-gray-400 transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`}
+                className={`text-slate-400 transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`}
               />
             </button>
 

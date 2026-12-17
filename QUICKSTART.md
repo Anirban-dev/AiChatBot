@@ -60,7 +60,7 @@ Or step into each folder:
 
 ```bash
 cd Frontend && npm install && npm run dev
-cd ../Backend && npm install && npm run dev
+cd ../Backend && npm install && PORT=3001 npm run dev
 cd ../AiCalls && uv run main.py --active
 ```
 

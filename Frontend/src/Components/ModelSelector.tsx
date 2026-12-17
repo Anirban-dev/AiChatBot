@@ -85,13 +85,13 @@ export const ModelSelector = ({
         ? option?.icon ?? '…'
         : option ? <><span>{option.icon}</span><span>{option.label}</span></> : (modelsLoaded ? 'No models' : 'Loading…')}
       className={`
-        inline-flex items-center justify-center gap-1.5 border bg-gray-50 dark:bg-gray-700
-        border-gray-200 dark:border-gray-600 rounded-xl text-gray-700 dark:text-gray-200
-        outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60
-        cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed font-semibold transition-colors
-        hover:bg-gray-100 dark:hover:bg-gray-600 shadow-xs
-        ${vectorDBAvailable && value !== 'small' ? 'border-violet-300 dark:border-violet-700' : ''}
-        ${isMobile ? 'w-8 h-8 min-w-8 p-0 text-base' : `${size === 'compact' ? 'px-2 py-1' : 'px-2.5 py-1.5'} text-xs sm:text-[10px]`}
+        inline-flex items-center justify-center gap-1.5 border bg-slate-50 dark:bg-white/[0.05]
+        border-slate-200/80 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-200
+        outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40
+        cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed font-medium transition-colors
+        hover:bg-slate-100 dark:hover:bg-white/[0.09]
+        ${vectorDBAvailable && value !== 'small' ? 'border-indigo-300 dark:border-indigo-500/50' : ''}
+        ${isMobile ? 'w-8 h-8 min-w-8 p-0 text-base' : `${size === 'compact' ? 'px-2.5 py-1' : 'px-2.5 py-1.5'} text-xs sm:text-[11px]`}
       `}
     />
   )

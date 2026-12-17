@@ -4,7 +4,7 @@
   },
   "scripts": {
     "install": "concurrently \"cd Frontend && npm install\" \"cd Backend && npm install\" \"cd AiCalls && uv sync\"",
-    "dev": "concurrently \"cd Frontend && npm run dev\" \"cd Backend && npm run dev\" \"cd AiCalls && uv run main.py --active\"",
+    "dev": "concurrently \"cd Frontend && npm run dev\" \"cd Backend && PORT=3001 npm run dev\" \"cd AiCalls && uv run main.py --active\"",
     "ai": "cd AiCalls && uv run main.py --active",
     "test": "npm run --prefix Backend test && npm run --prefix Frontend test && cd AiCalls && uv run --group dev pytest",
     "sync:admin": "npm run --prefix Backend sync:admin"
